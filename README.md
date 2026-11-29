@@ -521,7 +521,7 @@ Monitor disk space, backup age, database health, commit latency, authentication 
 
 **Backend says SECRET_KEY is missing/short:** run from the backend directory and check `backend/.env`. Generate a real random value rather than leaving the example text.
 
-**Only one backend process may use this database:** stop other Uvicorn instances and test processes. Use one worker. If PostgreSQL restarted, restart the backend to reacquire its advisory guard. The guard is an accidental-misconfiguration defense, not a distributed fencing protocol.
+**Use one backend process:** the in-process collaboration hub is not shared across multiple backend replicas. Render or another platform should run one backend instance. Add external coordination or a distributed hub before increasing replicas.
 
 **Unlock works but WebSocket fails:** inspect the browser WS request and backend logs. Use localhost consistently, check ALLOWED_ORIGINS, ensure cookie Secure is false for local HTTP, and use WSS with HTTPS. Confirm the reverse proxy forwards `/api` without stripping it.
 
