@@ -39,18 +39,30 @@ IMAGE_SIGNATURES = {
 async def lifespan(app: FastAPI):
     # Session advisory lock prevents accidentally running isolated in-memory hubs.
     guard = await engine.connect()
+    lock_acquired = False
+    hub_started = False
     try:
-        locked = await guard.scalar(text("SELECT pg_try_advisory_lock(734902148)"))
-        if not locked:
+        for attempt in range(30):
+            locked = await guard.scalar(text("SELECT pg_try_advisory_lock(734902148)"))
+            if locked:
+                lock_acquired = True
+                await guard.commit()
+                break
+            await guard.rollback()
+            if attempt < 29:
+                await asyncio.sleep(1)
+        if not lock_acquired:
             raise RuntimeError("Only one backend process may use this database. Stop other workers/replicas.")
-        await guard.commit()
         await hub.start()
+        hub_started = True
         yield
     finally:
-        await hub.stop()
+        if hub_started:
+            await hub.stop()
         try:
-            await guard.execute(text("SELECT pg_advisory_unlock(734902148)"))
-            await guard.commit()
+            if lock_acquired:
+                await guard.execute(text("SELECT pg_advisory_unlock(734902148)"))
+                await guard.commit()
         except Exception:
             pass
         await guard.close()
