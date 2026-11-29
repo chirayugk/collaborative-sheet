@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Interactive architecture and project guide for Collaborative Sheet.">
+  <title>Collaborative Sheet | Interactive Project Guide</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c1220;
+      --panel: #121b2c;
+      --panel-2: #172338;
+      --line: #2a3952;
+      --ink: #e8eef8;
+      --muted: #9aacc4;
+      --blue: #70a5ff;
+      --mint: #72dfc0;
+      --gold: #ffd27b;
+      --rose: #ff9aab;
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at 75% -10%, #1d3760 0, transparent 38%), var(--bg);
+      color: var(--ink);
+      font: 15px/1.6 "Segoe UI", system-ui, sans-serif;
+    }
+    button, input { font: inherit; }
+    button {
+      color: var(--ink);
+      background: #1b2940;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--blue); background: #223553; }
+    button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+    a { color: #9bc0ff; }
+    .wrap { max-width: 1240px; margin: auto; padding: 26px 22px 72px; }
+    .hero { padding: 34px 0 22px; }
+    .eyebrow { color: var(--mint); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; font-size: 12px; }
+    h1 { font-size: clamp(32px, 5vw, 56px); line-height: 1.08; letter-spacing: -.04em; max-width: 800px; margin: 12px 0; }
+    h2 { font-size: 24px; margin: 0 0 8px; letter-spacing: -.02em; }
+    h3 { font-size: 16px; margin: 0 0 8px; }
+    p { margin: 8px 0 14px; }
+    .lead { max-width: 760px; color: var(--muted); font-size: 18px; }
+    .hero-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 20px; }
+    .pill { display: inline-flex; gap: 7px; align-items: center; border: 1px solid var(--line); background: #111b2b; color: var(--muted); border-radius: 99px; padding: 5px 11px; font-size: 13px; }
+    .pill b { color: var(--ink); }
+    .section { margin-top: 28px; }
+    .section-head { display: flex; justify-content: space-between; gap: 16px; align-items: end; margin-bottom: 12px; }
+    .section-head p { color: var(--muted); margin: 0; }
+    .card { border: 1px solid var(--line); background: linear-gradient(145deg, rgba(20,31,49,.97), rgba(15,24,39,.97)); border-radius: var(--radius); padding: 20px; box-shadow: 0 18px 45px rgba(0,0,0,.16); }
+    .diagram-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+    .diagram-tabs button[aria-selected="true"] { border-color: var(--blue); color: #dceaff; background: #203659; box-shadow: inset 0 0 0 1px rgba(112,165,255,.25); }
+    .diagram-title { display: flex; align-items: center; gap: 8px; }
+    .diagram-title .step { color: var(--gold); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 700; }
+    .diagram-description { color: var(--muted); }
+    .diagram-tools { display: flex; flex-wrap: wrap; gap: 7px; margin: 10px 0; }
+    .diagram-stage {
+      min-height: 380px;
+      overflow: auto;
+      border: 1px solid #263751;
+      border-radius: 12px;
+      background-color: #0e1726;
+      background-image: radial-gradient(#34435a 1px, transparent 1px);
+      background-size: 22px 22px;
+      padding: 18px;
+      display: grid;
+      place-items: center;
+    }
+    .diagram-stage svg { display: block; min-width: 620px; max-width: 100%; height: auto; overflow: visible; transition: transform .18s ease; }
+    .diagram-stage .node { cursor: pointer; }
+    .diagram-stage .node:hover rect, .diagram-stage .node:hover polygon, .diagram-stage .node:hover circle, .diagram-stage .node:hover path { filter: brightness(1.25); stroke-width: 3px; }
+    .diagram-stage .edgePath path { stroke: #8ca5c5 !important; }
+    .diagram-stage .edgeLabel { background-color: #101a2a !important; color: #dbe7f6 !important; }
+    .diagram-stage .label, .diagram-stage .nodeLabel { color: #e8eef8 !important; }
+    .click-tip { font-size: 12px; color: var(--muted); }
+    .detail-box { margin-top: 12px; min-height: 76px; border-left: 3px solid var(--mint); border-radius: 4px 10px 10px 4px; background: #101c2c; padding: 12px 15px; }
+    .detail-box strong { color: var(--mint); }
+    .detail-box p { color: var(--muted); margin: 4px 0 0; }
+    .diagram-source { margin-top: 12px; }
+    .diagram-source summary { cursor: pointer; color: var(--muted); }
+    .diagram-source pre { white-space: pre-wrap; overflow-wrap: anywhere; color: #b7c8df; background: #0b1320; padding: 12px; border-radius: 8px; overflow: auto; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .mini-card { min-height: 148px; }
+    .mini-card .tag { color: var(--blue); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+    .mini-card p { color: var(--muted); margin-bottom: 0; }
+    .flow-list { counter-reset: flow; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+    .flow-list li { position: relative; counter-increment: flow; border: 1px solid var(--line); border-radius: 12px; background: #111b2b; padding: 14px; color: var(--muted); }
+    .flow-list li::before { content: "0" counter(flow); display: block; color: var(--gold); font-weight: 800; font-size: 12px; margin-bottom: 6px; }
+    .flow-list b { color: var(--ink); display: block; }
+    .flow-list code { font-size: 12px; }
+    .search-row { display: flex; gap: 10px; margin: 14px 0; }
+    .search-row input { flex: 1; min-width: 0; border-radius: 9px; border: 1px solid var(--line); color: var(--ink); background: #0d1726; padding: 10px 12px; }
+    .file-groups { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .file-group { border: 1px solid var(--line); border-radius: 12px; background: #111b2b; padding: 14px; }
+    .file-group h3 { color: var(--mint); }
+    .file-entry { border-top: 1px solid #24334a; padding: 10px 0; }
+    .file-entry:first-of-type { border-top: 0; }
+    .file-entry code { color: #c9dcf9; overflow-wrap: anywhere; }
+    .file-entry p { color: var(--muted); margin: 3px 0 0; font-size: 13px; }
+    .file-entry[hidden] { display: none; }
+    .command { position: relative; border: 1px solid var(--line); border-radius: 10px; background: #09111d; padding: 12px 94px 12px 14px; overflow: auto; }
+    .command code { color: #c7f2e4; white-space: nowrap; }
+    .command button { position: absolute; right: 7px; top: 7px; padding: 5px 9px; font-size: 12px; }
+    .callout { border: 1px solid #5b4926; background: #231d13; color: #e8d8ae; border-radius: 12px; padding: 14px 16px; margin-top: 12px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+    .legend span { border: 1px solid var(--line); border-radius: 99px; padding: 3px 9px; font-size: 12px; color: var(--muted); }
+    .legend .fe { border-color: #35609a; color: #aacaff; }
+    .legend .be { border-color: #28725f; color: #9debd4; }
+    .legend .data { border-color: #8a6530; color: #ffdc9a; }
+    footer { border-top: 1px solid var(--line); margin-top: 36px; padding-top: 16px; color: var(--muted); font-size: 13px; }
+    .fallback { color: var(--rose); }
+    @media (max-width: 850px) {
+      .grid { grid-template-columns: 1fr; }
+      .flow-list { grid-template-columns: repeat(2, 1fr); }
+      .file-groups { grid-template-columns: 1fr; }
+      .diagram-stage { min-height: 300px; padding: 10px; }
+      .section-head { display: block; }
+    }
+    @media (max-width: 520px) {
+      .wrap { padding-inline: 14px; }
+      .flow-list { grid-template-columns: 1fr; }
+      .card { padding: 14px; }
+    }
+    @media print {
+      :root { color-scheme: light; --bg: white; --ink: #111827; --muted: #475569; --panel: white; --line: #cbd5e1; }
+      body { background: white; color: #111827; }
+      .diagram-tools, .diagram-tabs, .search-row, .command button, .click-tip { display: none; }
+      .card, .mini-card, .file-group, .flow-list li { box-shadow: none; background: white; break-inside: avoid; }
+      .diagram-stage { background: white; }
+      .diagram-stage svg { min-width: 0; }
+      .diagram-stage .nodeLabel, .diagram-stage .label { color: #111827 !important; }
+      footer { color: #475569; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="hero">
+      <div class="eyebrow">Project field guide · click around to explore</div>
+      <h1>How Collaborative Sheet works</h1>
+      <p class="lead">An interactive map of the app, its live collaboration flow, image uploads, database, Docker setup, and the files that implement each part.</p>
+      <div class="hero-row">
+        <span class="pill"><b>Frontend</b> Next.js + React</span>
+        <span class="pill"><b>Collaboration</b> Yjs + pycrdt</span>
+        <span class="pill"><b>Backend</b> FastAPI</span>
+        <span class="pill"><b>Storage</b> PostgreSQL</span>
+        <button type="button" onclick="window.print()">Print / save as PDF</button>
+      </div>
+    </header>
+
+    <section class="section" id="diagrams">
+      <div class="section-head">
+        <div><h2>Explore the diagrams</h2><p>Select a view, zoom, then click any box to see what it does.</p></div>
+      </div>
+      <div class="card">
+        <div class="diagram-tabs" role="tablist" aria-label="Diagram views">
+          <button type="button" role="tab" id="tab-architecture" aria-controls="diagram-panel" aria-selected="true" data-diagram="architecture">1. System architecture</button>
+          <button type="button" role="tab" id="tab-collaboration" aria-controls="diagram-panel" aria-selected="false" data-diagram="collaboration">2. Live collaboration</button>
+          <button type="button" role="tab" id="tab-image" aria-controls="diagram-panel" aria-selected="false" data-diagram="image">3. Image upload</button>
+          <button type="button" role="tab" id="tab-project" aria-controls="diagram-panel" aria-selected="false" data-diagram="project">4. Pages and code</button>
+        </div>
+        <div id="diagram-panel" role="tabpanel" aria-labelledby="tab-architecture">
+          <div class="diagram-title"><span class="step" id="diagram-step">VIEW 01</span><h3 id="diagram-heading">System architecture</h3></div>
+          <p class="diagram-description" id="diagram-description">The browser talks to FastAPI. PostgreSQL is the durable store; IndexedDB is the browser's local recovery cache.</p>
+          <div class="legend"><span class="fe">Browser / frontend</span><span class="be">Backend / service</span><span class="data">Durable or local data</span></div>
+          <div class="diagram-tools">
+            <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+            <button type="button" id="zoom-reset">Reset zoom</button>
+            <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+            <span class="click-tip">Tip: click a diagram node for its explanation.</span>
+          </div>
+          <div class="diagram-stage" id="diagram-stage" aria-live="polite">
+            <p class="fallback">Loading the Mermaid diagram… An internet connection is needed for the Mermaid renderer.</p>
+          </div>
+          <div class="detail-box" id="node-details" aria-live="polite">
+            <strong>Start here</strong>
+            <p>Click a box in the diagram. Each box links a project concept to the source files below.</p>
+          </div>
+          <details class="diagram-source">
+            <summary>Show Mermaid source for this view</summary>
+            <pre id="mermaid-source"></pre>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="tour">
+      <div class="section-head"><div><h2>Four short walkthroughs</h2><p>Follow the arrows in the diagrams while reading these steps.</p></div></div>
+      <div class="grid">
+        <article class="card mini-card"><div class="tag">Opening a sheet</div><h3>Link → password → canvas</h3><p>Create a sheet and share its URL plus password. The backend sets a signed, sheet-specific cookie after access is verified.</p></article>
+        <article class="card mini-card"><div class="tag">Editing together</div><h3>Local first, durable next</h3><p>Edits update the local Yjs document immediately. Small updates are sent to the server, written to PostgreSQL, then broadcast and acknowledged.</p></article>
+        <article class="card mini-card"><div class="tag">Offline recovery</div><h3>Reconnect and merge</h3><p>IndexedDB keeps a local copy. When the connection returns, the client exchanges a CRDT difference so offline edits can merge.</p></article>
+        <article class="card mini-card"><div class="tag">Adding a photo</div><h3>Upload bytes once</h3><p>The protected image API stores photo bytes separately. The shared Yjs document keeps the image ID and its canvas position/size.</p></article>
+        <article class="card mini-card"><div class="tag">Docker</div><h3>Three containers</h3><p>Compose runs PostgreSQL, FastAPI, and Next.js. The database uses a named volume so normal rebuilds preserve sheet data.</p></article>
+        <article class="card mini-card"><div class="tag">One backend</div><h3>Single collaboration owner</h3><p>One backend process owns the in-memory rooms. A PostgreSQL advisory lock rejects accidental extra replicas.</p></article>
+      </div>
+    </section>
+
+    <section class="section" id="routes">
+      <div class="section-head"><div><h2>What users see</h2><p>The frontend has three main routes.</p></div></div>
+      <ol class="flow-list">
+        <li><b>Home</b><code>frontend/app/page.tsx</code><br>Start or open the product.</li>
+        <li><b>Create sheet</b><code>frontend/app/create/page.tsx</code><br>Choose a password and create a shared sheet.</li>
+        <li><b>Unlock sheet</b><code>frontend/app/sheet/[id]/page.tsx</code><br>Verify the password or existing access cookie.</li>
+        <li><b>Collaborative canvas</b><code>Workspace.tsx → Board.tsx</code><br>Draw, edit text, upload images, and collaborate.</li>
+      </ol>
+    </section>
+
+    <section class="section" id="runtime">
+      <div class="section-head"><div><h2>Run it with Docker</h2><p>From the project root in PowerShell.</p></div></div>
+      <div class="card">
+        <div class="command"><code>docker compose up --build -d</code><button type="button" data-copy="docker compose up --build -d">Copy</button></div>
+        <div class="grid" style="margin-top:12px">
+          <article class="mini-card"><div class="tag">Frontend</div><h3>http://localhost:3000</h3><p>Next.js UI and canvas.</p></article>
+          <article class="mini-card"><div class="tag">API</div><h3>http://localhost:8001/docs</h3><p>FastAPI interactive API docs.</p></article>
+          <article class="mini-card"><div class="tag">Database</div><h3>localhost:5433</h3><p>PostgreSQL port published for local development.</p></article>
+        </div>
+        <div class="callout"><b>Keep your data:</b> <code>docker compose down</code> stops the stack but keeps the database volume. Avoid <code>docker compose down -v</code> unless you intend to delete that volume.</div>
+      </div>
+    </section>
+
+    <section class="section" id="files">
+      <div class="section-head"><div><h2>Project map</h2><p>Search by filename or responsibility to find where a feature lives.</p></div></div>
+      <div class="search-row">
+        <input type="search" id="file-search" placeholder="Search: auth, canvas, image, database, test…" aria-label="Search project files">
+        <button type="button" id="clear-search">Clear</button>
+      </div>
+      <div class="file-groups" id="file-groups">
+        <section class="file-group">
+          <h3>Frontend · pages and UI</h3>
+          <div class="file-entry" data-search="home route landing page"><code>frontend/app/page.tsx</code><p>Home route and entry point.</p></div>
+          <div class="file-entry" data-search="create sheet password new route"><code>frontend/app/create/page.tsx</code><p>Creates a sheet with its password.</p></div>
+          <div class="file-entry" data-search="unlock access password sheet route"><code>frontend/app/sheet/[id]/page.tsx</code><p>Checks or unlocks access before showing the workspace.</p></div>
+          <div class="file-entry" data-search="workspace cache indexeddb provider canvas"><code>frontend/components/Workspace.tsx</code><p>Restores local IndexedDB state and starts the collaboration provider.</p></div>
+          <div class="file-entry" data-search="canvas drawing tools text image resize board"><code>frontend/components/Board.tsx</code><p>Canvas tools, drawing, image placement/rendering, selection, and resizing.</p></div>
+          <div class="file-entry" data-search="text editor inline collaborative"><code>frontend/components/TextEditor.tsx</code><p>Inline textarea editor for a selected text object.</p></div>
+          <div class="file-entry" data-search="css styles design layout"><code>frontend/app/globals.css</code><p>Global styles, responsive layout, and inline canvas overlays.</p></div>
+          <div class="file-entry" data-search="layout html metadata"><code>frontend/app/layout.tsx</code><p>Root Next.js layout and document metadata.</p></div>
+        </section>
+        <section class="file-group">
+          <h3>Frontend · sync and data</h3>
+          <div class="file-entry" data-search="yjs websocket retries ack offline diff collaboration"><code>frontend/lib/provider.ts</code><p>WebSocket protocol, reconnects, sync diff, sequence numbers, and durable acknowledgements.</p></div>
+          <div class="file-entry" data-search="api http fetch upload image endpoints"><code>frontend/lib/api.ts</code><p>HTTP API helper and authenticated image upload request.</p></div>
+          <div class="file-entry" data-search="document types elements frame shapes yjs"><code>frontend/lib/document.ts</code><p>Shared Yjs element types, geometry, and element creation helpers.</p></div>
+          <div class="file-entry" data-search="end to end playwright browser collaboration image"><code>frontend/tests/collaboration.spec.ts</code><p>Browser tests for access, sync, offline merge, and shared image upload/resize.</p></div>
+          <div class="file-entry" data-search="frontend package npm next react scripts"><code>frontend/package.json</code><p>Next.js scripts and JavaScript dependencies.</p></div>
+          <div class="file-entry" data-search="frontend docker image build standalone"><code>frontend/Dockerfile</code><p>Builds and runs the standalone Next.js production image.</p></div>
+        </section>
+        <section class="file-group">
+          <h3>Backend · API and collaboration</h3>
+          <div class="file-entry" data-search="fastapi routes health create access image upload websocket"><code>backend/app/main.py</code><p>HTTP endpoints, image size/type checks, WebSocket entry point, app lifecycle, and process guard.</p></div>
+          <div class="file-entry" data-search="collaboration rooms crdt batches persistence snapshot presence"><code>backend/app/collaboration.py</code><p>In-memory rooms, CRDT update batching, durable writes, snapshots, peer presence, and room cleanup.</p></div>
+          <div class="file-entry" data-search="security password hash cookie origin rate limit"><code>backend/app/security.py</code><p>Password hashing, signed access cookies, origin checks, and rate limiting.</p></div>
+          <div class="file-entry" data-search="settings environment config secret database"><code>backend/app/config.py</code><p>Validated environment-based application settings.</p></div>
+          <div class="file-entry" data-search="request schema pydantic password update"><code>backend/app/schemas.py</code><p>Validated request shapes for passwords and CRDT update messages.</p></div>
+          <div class="file-entry" data-search="database session async sqlalchemy"><code>backend/app/database.py</code><p>SQLAlchemy base, async engine, and session factory.</p></div>
+          <div class="file-entry" data-search="models tables sheet credential update snapshot images"><code>backend/app/models.py</code><p>Database models for sheets, credentials, update log, snapshots, and uploaded images.</p></div>
+          <div class="file-entry" data-search="backend docker python uvicorn migration"><code>backend/Dockerfile</code><p>Installs Python dependencies, runs migrations, then starts one Uvicorn worker.</p></div>
+          <div class="file-entry" data-search="backend dependencies fastapi sql alchemy postgres"><code>backend/requirements.txt</code><p>Python runtime and test dependencies.</p></div>
+        </section>
+        <section class="file-group">
+          <h3>Database, deployment, and tests</h3>
+          <div class="file-entry" data-search="migration schema initial alembic"><code>backend/alembic/versions/0001_initial.py</code><p>Initial sheet, credential, update, and snapshot schema.</p></div>
+          <div class="file-entry" data-search="migration image assets schema"><code>backend/alembic/versions/0002_sheet_images.py</code><p>Adds persistent sheet image assets.</p></div>
+          <div class="file-entry" data-search="backend tests api auth websocket image persistence"><code>backend/tests/test_api.py</code><p>PostgreSQL-backed API, authentication, WebSocket, and image endpoint tests.</p></div>
+          <div class="file-entry" data-search="docker compose postgres backend frontend development"><code>docker-compose.yml</code><p>Local PostgreSQL, backend, and frontend services with persistent database volume.</p></div>
+          <div class="file-entry" data-search="production caddy https domain deployment"><code>compose.production.yml</code><p>Production-shaped Compose stack including Caddy reverse proxy.</p></div>
+          <div class="file-entry" data-search="caddy reverse proxy https routing"><code>deploy/Caddyfile</code><p>HTTPS reverse proxy routing to frontend and backend.</p></div>
+          <div class="file-entry" data-search="readme docs architecture run install tests"><code>README.md</code><p>Architecture, sync contract, Windows setup, operation, testing, and deployment guide.</p></div>
+          <div class="file-entry" data-search="env secret local configuration"><code>.env.example</code><p>Example local Compose environment variables; replace the example secret before use.</p></div>
+        </section>
+      </div>
+      <p id="no-files" hidden>No matching project files.</p>
+    </section>
+
+    <section class="section" id="limits">
+      <div class="section-head"><div><h2>Important design boundaries</h2><p>Useful details to understand before changing or deploying the project.</p></div></div>
+      <div class="grid">
+        <article class="card mini-card"><div class="tag">Concurrency</div><h3>CRDT convergence</h3><p>Yjs on the browser and pycrdt/Yrs on the server use compatible update data. Text operations merge; simultaneous edits to the same geometry field converge deterministically, not by wall-clock last-write.</p></article>
+        <article class="card mini-card"><div class="tag">Durability</div><h3>Commit before ack</h3><p>The server commits an update batch before broadcasting and acknowledging it. If storage is unavailable, the browser retains local edits and retries later.</p></article>
+        <article class="card mini-card"><div class="tag">Image backup</div><h3>Bytes live outside Yjs</h3><p>A database backup includes uploaded images. Exporting only a <code>.yjs</code> file does not include image bytes, only references in the document.</p></article>
+        <article class="card mini-card"><div class="tag">Scale</div><h3>One backend process</h3><p>The collaboration hub is in memory and deliberately single-process. Adding replicas requires shared room ownership and ordering, not just another container.</p></article>
+        <article class="card mini-card"><div class="tag">Security</div><h3>Password-gated sheet</h3><p>Passwords are hashed. A signed HttpOnly cookie authorizes sheet HTTP access and WebSockets. Production Compose enables secure cookies behind HTTPS.</p></article>
+        <article class="card mini-card"><div class="tag">Limits</div><h3>Bounded MVP</h3><p>Up to 32 WebSocket peers per room, 64 loaded rooms, 2 MiB CRDT state/update, 2 MiB per photo, 40 MP photos in browser, and 1,000 rendered elements.</p></article>
+      </div>
+    </section>
+
+    <footer>
+      <p>Built from the project sources and README. Mermaid diagrams are rendered by Mermaid.js from jsDelivr, so an internet connection is needed for the diagrams. The rest of this guide is embedded in this HTML file.</p>
+      <p>For detailed setup and operational notes, read <code>README.md</code> in the project.</p>
+    </footer>
+  </main>
+
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+
+    const diagrams = {
+      architecture: {
+        title: 'System architecture',
+        description: "The browser talks to FastAPI. PostgreSQL is the durable store; IndexedDB is the browser's local recovery cache.",
+        source: `flowchart LR
+  person["Collaborator<br/>browser"]:::user
+  subgraph frontend["Frontend · Next.js / React"]
+    pages["Routes<br/>Home · Create · Unlock"]
+    workspace["Workspace<br/>IndexedDB cache"]
+    board["Board<br/>Canvas + inline text"]
+    provider["SheetProvider<br/>Yjs + WebSocket"]
+  end
+  subgraph backend["Backend · FastAPI · one process"]
+    api["HTTP API<br/>access · image assets"]
+    ws["WebSocket API"]
+    hub["Collaboration Hub<br/>rooms · batches · presence"]
+    crdt["pycrdt / Yrs<br/>candidate document"]
+  end
+  subgraph data["Persistent storage"]
+    pg[("PostgreSQL<br/>sheets · credentials")]
+    log[("Update log<br/>and snapshots")]
+    images[("Image assets<br/>up to 2 MiB each")]
+  end
+  local[("Browser IndexedDB<br/>local copy")]
+  person --> pages
+  pages --> workspace
+  workspace --> board
+  workspace --> local
+  provider <-->|"HTTP session check"| api
+  provider <-->|"Yjs sync · updates · ack"| ws
+  ws --> hub --> crdt
+  crdt -->|"commit before broadcast / ack"| log
+  hub -->|"load snapshot + updates"| log
+  api -->|"password hash + sheet"| pg
+  api <-->|"authenticated upload / image fetch"| images
+  pg -. "sheet foreign keys" .-> log
+  pg -. "sheet foreign keys" .-> images
+  classDef user fill:#263653,stroke:#8da8d0,color:#f1f5fb
+  classDef frontend fill:#183456,stroke:#70a5ff,color:#e7f0ff
+  classDef backend fill:#164438,stroke:#72dfc0,color:#e4fff7
+  classDef data fill:#45351e,stroke:#ffd27b,color:#fff3d2
+  class person user
+  class pages,workspace,board,provider,local frontend
+  class api,ws,hub,crdt backend
+  class pg,log,images data`,
+        nodes: {
+          person: ['Collaborator browser', 'Uses the app at localhost:3000. The browser hosts the interface and the client-side Yjs document.'],
+          pages: ['Next.js routes', 'Home, sheet creation, and password-unlock pages. Source: frontend/app/page.tsx, frontend/app/create/page.tsx, and frontend/app/sheet/[id]/page.tsx.'],
+          workspace: ['Workspace', 'Waits for the local IndexedDB copy to load, then starts the provider and Board. Source: frontend/components/Workspace.tsx.'],
+          board: ['Board', 'Renders drawing tools and the canvas, handles text, shapes, images, selection, moving, and resizing. Source: frontend/components/Board.tsx.'],
+          provider: ['SheetProvider', 'Maintains the authenticated WebSocket, exchanges Yjs updates, retries after disconnects, and tracks durable acknowledgements. Source: frontend/lib/provider.ts.'],
+          local: ['Browser IndexedDB', 'Per-sheet local cache. Helps retain edits across reloads or temporary outages, but it is not a substitute for a server backup.'],
+          api: ['FastAPI HTTP API', 'Handles sheet creation/access and authenticated image upload/retrieval. Source: backend/app/main.py.'],
+          ws: ['WebSocket API', 'Validates sheet ID, origin, cookie, message size/rate, then hands update messages to the Hub. Source: backend/app/main.py.'],
+          hub: ['Collaboration Hub', 'Owns live in-memory rooms, peer presence, update batching, room limits, and idle cleanup. Source: backend/app/collaboration.py.'],
+          crdt: ['pycrdt / Yrs', 'Applies Yjs-compatible operations to a candidate document so a failed database commit cannot be acknowledged as saved.'],
+          pg: ['PostgreSQL', 'Durable records for sheets and password hashes plus the image/update tables. Local Compose publishes it on port 5433.'],
+          log: ['Updates and snapshots', 'Committed CRDT updates are append-only until periodic compaction writes a snapshot and removes covered log entries.'],
+          images: ['Image assets', 'Photo bytes live separately from Yjs in PostgreSQL. Image elements share the asset ID and frame. The API requires sheet authorization.']
+        }
+      },
+      collaboration: {
+        title: 'Live collaboration and recovery',
+        description: 'An edit is local immediately. The server marks it saved only after PostgreSQL commits it; offline changes are merged after reconnect.',
+        source: `sequenceDiagram
+  autonumber
+  participant B as Browser / Board
+  participant Y as Yjs document
+  participant I as IndexedDB
+  participant P as SheetProvider
+  participant H as FastAPI / Hub
+  participant D as PostgreSQL
+  B->>Y: User edits text, shape, or position
+  Y->>I: Persist local update
+  Y-->>P: Emit local CRDT update
+  Note over P,H: Provider batches about every 50 ms
+  P->>H: WebSocket update {seq, data}
+  Note over H,D: Hub groups updates about every 40 ms
+  H->>H: Apply to candidate CRDT document
+  H->>D: Commit update batch
+  D-->>H: Transaction committed
+  H-->>P: Broadcast committed update
+  H-->>P: Acknowledge seq
+  P-->>B: Show "Saved to server"
+  Note over B,I: When offline, edits remain in Yjs and IndexedDB
+  P-xH: Connection drops
+  P->>H: Reconnect and verify session
+  H-->>P: Durable document + state vector
+  P->>H: Send missing local state diff
+  H->>D: Commit merged update
+  D-->>H: Commit succeeds
+  H-->>P: Broadcast + acknowledgement`,
+        nodes: {
+          B: ['Browser / Board', 'The user interacts with the canvas and inline editor. Local UI changes do not need to wait for a server round trip.'],
+          Y: ['Yjs document', 'Shared elements, text, drawing points, image references, and geometry are CRDT data in the browser.'],
+          I: ['IndexedDB', 'Stores a local copy for recovery. The browser loads this before creating the provider.'],
+          P: ['SheetProvider', 'Batches browser updates, speaks the custom JSON/WebSocket protocol, retries, and determines whether all edits are acknowledged.'],
+          H: ['FastAPI / Hub', 'The Hub applies updates to a candidate document, then persists before broadcasting or acknowledging.'],
+          D: ['PostgreSQL', 'The durable write boundary. A successful "Saved to server" means the corresponding update was committed.']
+        }
+      },
+      image: {
+        title: 'Add, share, and resize an image',
+        description: 'The file is uploaded once to the authenticated API; the shared CRDT document references its ID and collaborative canvas frame.',
+        source: `sequenceDiagram
+  autonumber
+  participant U as User
+  participant B as Board UI
+  participant A as FastAPI image API
+  participant S as sheet_images table
+  participant Y as Yjs document
+  participant H as WebSocket / Hub
+  participant C as Collaborator browser
+  U->>B: Choose PNG, JPEG, WebP, GIF, AVIF, or BMP
+  B->>B: Check type, 2 MiB limit, and 40 MP browser limit
+  B->>A: POST image bytes + sheet cookie
+  A->>A: Check origin, cookie, size, MIME, and file signature
+  A->>S: Store bytes with sheet ID
+  S-->>A: Image asset ID
+  A-->>B: Return image ID
+  B->>Y: Add image element {imageId, frame}
+  Y->>H: Sync element through CRDT WebSocket
+  H-->>C: Broadcast committed element reference
+  C->>A: GET image by ID with sheet cookie
+  A->>S: Read bytes only if it belongs to sheet
+  S-->>C: Return image bytes
+  U->>B: Drag blue corner to resize
+  B->>Y: Update shared frame, preserve aspect ratio
+  Y->>H: Sync resize operation to collaborators
+  H-->>C: Broadcast committed frame`,
+        nodes: {
+          U: ['User', 'Picks a supported image and can resize it using the selected element’s blue corner.'],
+          B: ['Board UI', 'Checks browser-readable format, a 2 MiB file limit, and a 40 megapixel limit before upload. It initially scales large images to fit.'],
+          A: ['FastAPI image API', 'Checks the sheet cookie, request origin, media type, and file signature. Returns an asset ID; rejects unauthorized requests.'],
+          S: ['sheet_images table', 'Stores original media type and image bytes in PostgreSQL, tied to the sheet. Deleting the sheet cascades to its assets.'],
+          Y: ['Yjs document', 'Stores only imageId and frame geometry, not the bytes. This keeps large files out of collaboration updates.'],
+          H: ['WebSocket / Hub', 'Persists and broadcasts the image element and later frame/resize changes to the room.'],
+          C: ['Collaborator browser', 'Receives the element, fetches the image through the authorized API, and renders it at the shared frame.']
+        }
+      },
+      project: {
+        title: 'Pages, services, and source code',
+        description: 'This view connects the user routes and feature code to the runtime services and test suites.',
+        source: `flowchart TB
+  subgraph pages["User pages · frontend/app"]
+    home["/ · Home"]
+    create["/create · Create sheet"]
+    sheet["/sheet/{id} · Unlock"]
+    workspace["Workspace"]
+    board["Board / canvas"]
+    home --> create
+    create --> sheet
+    sheet --> workspace --> board
+  end
+  subgraph browser["Browser data / behavior"]
+    provider["lib/provider.ts<br/>WebSocket + Yjs sync"]
+    document["lib/document.ts<br/>shared element schema"]
+    local["IndexedDB<br/>offline cache"]
+    apiClient["lib/api.ts<br/>HTTP + image upload"]
+    workspace --> provider
+    workspace --> local
+    board --> document
+    board --> apiClient
+  end
+  subgraph api["Backend · backend/app"]
+    main["main.py<br/>routes + auth gate"]
+    security["security.py<br/>password + signed cookie"]
+    collab["collaboration.py<br/>hub + CRDT persistence"]
+    models["models.py / database.py"]
+    main --> security
+    main --> collab
+    main --> models
+  end
+  subgraph postgres["PostgreSQL"]
+    tables["sheets · sheet_credentials<br/>collaborative_updates<br/>document_snapshots · sheet_images"]
+  end
+  apiClient -->|"HTTP"| main
+  provider -->|"WebSocket"| main
+  collab --> tables
+  models --> tables
+  subgraph deploy["Build and verification"]
+    compose["docker-compose.yml"]
+    migrations["backend/alembic"]
+    backendTests["backend/tests"]
+    browserTests["frontend/tests"]
+    compose --> api
+    compose --> postgres
+    migrations --> tables
+    backendTests --> api
+    browserTests --> pages
+  end
+  classDef page fill:#183456,stroke:#70a5ff,color:#e7f0ff
+  classDef client fill:#263653,stroke:#8da8d0,color:#f1f5fb
+  classDef service fill:#164438,stroke:#72dfc0,color:#e4fff7
+  classDef data fill:#45351e,stroke:#ffd27b,color:#fff3d2
+  classDef ops fill:#392d50,stroke:#c8a9ff,color:#f3eaff
+  class home,create,sheet,workspace,board page
+  class provider,document,local,apiClient client
+  class main,security,collab,models service
+  class tables data
+  class compose,migrations,backendTests,browserTests ops`,
+        nodes: {
+          home: ['Home route', 'frontend/app/page.tsx is the entry route.'],
+          create: ['Create route', 'frontend/app/create/page.tsx asks for the password and creates a sheet through the API.'],
+          sheet: ['Sheet route', 'frontend/app/sheet/[id]/page.tsx verifies access; without a valid cookie it shows the unlock form.'],
+          workspace: ['Workspace', 'frontend/components/Workspace.tsx loads IndexedDB, starts SheetProvider, and mounts Board.'],
+          board: ['Board / canvas', 'frontend/components/Board.tsx implements drawing, text, images, selection, move/resize, export, and restore.'],
+          provider: ['WebSocket provider', 'frontend/lib/provider.ts handles sync handshake, incremental updates, reconnection, and acknowledgements.'],
+          document: ['Shared document model', 'frontend/lib/document.ts defines element types, bounds, geometry, and creation helpers.'],
+          local: ['IndexedDB', 'A per-sheet browser cache. Enables local recovery but is not the authoritative database.'],
+          apiClient: ['HTTP API helper', 'frontend/lib/api.ts handles authenticated HTTP requests and image uploads.'],
+          main: ['FastAPI routes', 'backend/app/main.py contains API routes, request caps, origin/auth checks, WebSocket handling, and startup lifecycle.'],
+          security: ['Security helpers', 'backend/app/security.py contains Argon2 hashing, signed cookies, origin enforcement, and rate limits.'],
+          collab: ['Collaboration hub', 'backend/app/collaboration.py owns live rooms, batching, CRDT recovery, snapshots, and durable broadcasts.'],
+          models: ['SQLAlchemy database models', 'backend/app/models.py defines persistent rows; backend/app/database.py creates the async engine/session factory.'],
+          tables: ['PostgreSQL tables', 'Sheets and credentials, update log and snapshots, plus sheet-scoped image assets.'],
+          compose: ['Docker Compose', 'docker-compose.yml runs frontend, backend, and PostgreSQL for local development.'],
+          migrations: ['Alembic migrations', 'backend/alembic defines database schema versions; the backend container upgrades the schema at startup.'],
+          backendTests: ['Backend tests', 'backend/tests/test_api.py exercises API access, WebSockets, persistence, and image authorization.'],
+          browserTests: ['Browser tests', 'frontend/tests/collaboration.spec.ts exercises user-visible access and multi-client collaboration flows.']
+        }
+      }
+    };
+
+    const heading = document.getElementById('diagram-heading');
+    const description = document.getElementById('diagram-description');
+    const step = document.getElementById('diagram-step');
+    const stage = document.getElementById('diagram-stage');
+    const details = document.getElementById('node-details');
+    const source = document.getElementById('mermaid-source');
+    const panel = document.getElementById('diagram-panel');
+    let activeDiagram = 'architecture';
+    let zoom = 1;
+    let mermaidInstance;
+
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'loose', theme: 'dark', flowchart: { curve: 'basis', htmlLabels: true }, sequence: { showSequenceNumbers: true } });
+
+    async function renderDiagram(name) {
+      activeDiagram = name;
+      const item = diagrams[name];
+      heading.textContent = item.title;
+      description.textContent = item.description;
+      step.textContent = `VIEW 0${Object.keys(diagrams).indexOf(name) + 1}`;
+      panel.setAttribute('aria-labelledby', `tab-${name}`);
+      source.textContent = item.source;
+      details.innerHTML = '<strong>Choose a node</strong><p>Click a box in the diagram to learn what it does and where to find it in the project.</p>';
+      stage.replaceChildren();
+      const renderId = `collab-diagram-${name}-${Date.now()}`;
+      try {
+        const result = await mermaid.render(renderId, item.source);
+        stage.innerHTML = result.svg;
+        if (result.bindFunctions) result.bindFunctions(stage);
+        const svg = stage.querySelector('svg');
+        if (svg) {
+          svg.setAttribute('role', 'img');
+          svg.setAttribute('aria-label', item.title);
+          svg.style.transform = `scale(${zoom})`;
+        }
+        stage.querySelectorAll('.node[id], g[data-et="participant"][data-id]').forEach(node => {
+          const nodeId = node.dataset.id || node.id.replace(`${renderId}-flowchart-`, '').replace(/-\d+$/, '');
+          const entry = item.nodes[nodeId];
+          if (!entry) return;
+          node.setAttribute('tabindex', '0');
+          node.setAttribute('role', 'button');
+          node.setAttribute('aria-label', `${entry[0]}. Select for details.`);
+          const show = () => {
+            details.innerHTML = '';
+            const title = document.createElement('strong');
+            title.textContent = entry[0];
+            const text = document.createElement('p');
+            text.textContent = entry[1];
+            details.append(title, text);
+          };
+          node.addEventListener('click', show);
+          node.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              show();
+            }
+          });
+        });
+      } catch (error) {
+        const message = document.createElement('p');
+        message.className = 'fallback';
+        message.textContent = 'Could not load Mermaid.js. Check your internet connection, then reload this file. You can still open “Show Mermaid source” to read the diagram definition.';
+        stage.replaceChildren(message);
+        console.error('Diagram rendering failed:', error);
+      }
+    }
+
+    document.querySelectorAll('[data-diagram]').forEach(button => {
+      button.addEventListener('click', () => {
+        document.querySelectorAll('[data-diagram]').forEach(tab => tab.setAttribute('aria-selected', String(tab === button)));
+        renderDiagram(button.dataset.diagram);
+      });
+      button.addEventListener('keydown', event => {
+        if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+          event.preventDefault();
+          const tabs = Array.from(document.querySelectorAll('[data-diagram]'));
+          const next = tabs[(tabs.indexOf(button) + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+          next.focus();
+          next.click();
+        }
+      });
+    });
+
+    function setZoom(value) {
+      zoom = Math.max(.65, Math.min(1.65, value));
+      const svg = stage.querySelector('svg');
+      if (svg) svg.style.transform = `scale(${zoom})`;
+    }
+    document.getElementById('zoom-in').addEventListener('click', () => setZoom(zoom + .15));
+    document.getElementById('zoom-out').addEventListener('click', () => setZoom(zoom - .15));
+    document.getElementById('zoom-reset').addEventListener('click', () => setZoom(1));
+
+    const search = document.getElementById('file-search');
+    const entries = Array.from(document.querySelectorAll('.file-entry'));
+    const noFiles = document.getElementById('no-files');
+    function filterFiles() {
+      const query = search.value.trim().toLowerCase();
+      let count = 0;
+      entries.forEach(entry => {
+        const match = !query || `${entry.textContent} ${entry.dataset.search}`.toLowerCase().includes(query);
+        entry.hidden = !match;
+        if (match) count++;
+      });
+      document.querySelectorAll('.file-group').forEach(group => {
+        group.hidden = !group.querySelector('.file-entry:not([hidden])');
+      });
+      noFiles.hidden = count !== 0;
+    }
+    search.addEventListener('input', filterFiles);
+    document.getElementById('clear-search').addEventListener('click', () => {
+      search.value = '';
+      filterFiles();
+      search.focus();
+    });
+
+    document.querySelectorAll('[data-copy]').forEach(button => {
+      button.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(button.dataset.copy);
+          button.textContent = 'Copied';
+          setTimeout(() => { button.textContent = 'Copy'; }, 1200);
+        } catch {
+          button.textContent = 'Select text';
+        }
+      });
+    });
+
+    renderDiagram(activeDiagram);
+  </script>
+</body>
+</html>
