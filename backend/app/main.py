@@ -73,7 +73,15 @@ def valid_id(sheet_id: str):
 
 
 def set_access(response: Response, sheet_id: str):
-    response.set_cookie(cookie_name(sheet_id), token(sheet_id), max_age=settings.access_ttl_seconds, httponly=True, secure=settings.cookie_secure, samesite="lax", path=f"/api/sheets/{sheet_id}")
+    response.set_cookie(
+        cookie_name(sheet_id),
+        token(sheet_id),
+        max_age=settings.access_ttl_seconds,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="none" if settings.cookie_secure else "lax",
+        path=f"/api/sheets/{sheet_id}",
+    )
 
 
 @app.get("/api/health")

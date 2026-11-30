@@ -445,7 +445,7 @@ Implemented:
 
 - Argon2id password hashing with bounded concurrent hashing jobs.
 - Validated password lengths, generated sheet identifiers, and no passwords in URLs.
-- HttpOnly, SameSite=Lax, sheet-path-scoped signed access cookies. Secure cookies in HTTPS deployment. Cookie lifetime and established WebSocket lifetime are enforced.
+- HttpOnly, sheet-path-scoped signed access cookies. Cookies use SameSite=Lax locally and SameSite=None with Secure in HTTPS deployments, allowing a separately hosted frontend and API to share access. Cookie lifetime and established WebSocket lifetime are enforced.
 - Cookie credentials on both HTTP and WebSocket connections, explicit origin checks, and explicit credentialed CORS allowlist.
 - Rate limits for creation, password attempts, connection establishment, and per-WebSocket traffic.
 - Bounded HTTP bodies, WebSocket payloads, queued data, document state, clients, rooms, and browser rendering.
@@ -482,6 +482,8 @@ docker compose -f compose.production.yml logs -f backend proxy
 ```
 
 Caddy obtains TLS certificates and proxies both Next.js and `/api/*` on one origin. The browser uses same-origin API paths because the frontend is built with an empty `NEXT_PUBLIC_API_URL`. Caddy supports WebSocket upgrade forwarding automatically. Backend cookies are Secure and the only allowed origin is the HTTPS domain. PostgreSQL is not published to the host.
+
+If hosting the frontend and API on different sites, set `COOKIE_SECURE=true` on the HTTPS API and set `ALLOWED_ORIGINS` to the exact frontend origin. Build the frontend with `NEXT_PUBLIC_API_URL` pointing to the API. Browsers that block third-party cookies may still prevent access; proxying the API through the frontend origin is the most compatible setup.
 
 The backend image applies Alembic migrations before starting. For production updates, take a backup first, review migrations, then rebuild. Keep exactly one backend container/worker. Do not scale backend replicas with this architecture.
 

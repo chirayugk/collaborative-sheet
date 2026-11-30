@@ -65,6 +65,22 @@ def test_origin_and_validation(client):
     assert client.get(f"/api/sheets/{uuid.uuid4().hex}/session").status_code == 401
 
 
+def test_secure_access_cookie_allows_cross_site_hosting(client, monkeypatch):
+    monkeypatch.setattr(settings, "cookie_secure", True)
+    result = client.post("/api/sheets", json={"password": "a-strong-test-password"}, headers={"Origin": ORIGIN})
+    assert result.status_code == 201
+    sheet_id = result.json()["id"]
+    try:
+        cookie = result.headers["set-cookie"].lower()
+        assert "secure" in cookie
+        assert "samesite=none" in cookie
+    finally:
+        engine = create_engine(settings.database_url)
+        with engine.begin() as connection:
+            connection.execute(delete(Sheet).where(Sheet.id == sheet_id))
+        engine.dispose()
+
+
 def test_image_upload_is_private_and_persistent(client):
     headers = {"Origin": ORIGIN, "Content-Type": "image/png"}
     result = client.post("/api/sheets", json={"password": "a-strong-test-password"}, headers={"Origin": ORIGIN})
