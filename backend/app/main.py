@@ -46,8 +46,15 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Collaborative Sheet", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=settings.origins, allow_credentials=True, allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
-
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://collaborative-sheet-git-main-chirayu-s-gk.vercel.app",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 @app.middleware("http")
 async def request_limits(request: Request, call_next):
