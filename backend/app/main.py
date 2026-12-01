@@ -49,7 +49,8 @@ app = FastAPI(title="Collaborative Sheet", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "https://collaborative-sheet-git-main-chirayu-s-gk.vercel.app",
+        "https://collaborative-sheet-git-main-chirayu-s-gk.vercel.app","https://collaborative-sheet-74ekk9loh-chirayu-s-gk.vercel.app",
+
     ],
     allow_credentials=True,
     allow_methods=["*"],
