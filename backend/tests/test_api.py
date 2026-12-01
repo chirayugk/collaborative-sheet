@@ -59,6 +59,16 @@ def test_auth_persistence_and_ws(client):
 
 
 def test_origin_and_validation(client):
+    preflight = client.options(
+        "/api/sheets",
+        headers={
+            "Origin": ORIGIN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == ORIGIN
     assert client.post("/api/sheets", json={"password": "long-password"}, headers={"Origin": "https://evil.invalid"}).status_code == 403
     assert client.post("/api/sheets", json={"password": "short"}, headers={"Origin": ORIGIN}).status_code == 422
     assert client.post("/api/sheets", content="x" * 5000, headers={"Origin": ORIGIN}).status_code == 413
