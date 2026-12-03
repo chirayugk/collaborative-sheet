@@ -33,5 +33,10 @@ canvas { display: block; width: 100%; height: auto; touch-action: none; }
 .inline-text-editor { position: absolute; z-index: 1; margin: 0; padding: 0; border: 0 !important; border-radius: 0 !important; outline: none; background: transparent !important; font-size: 1.375cqw; line-height: 1.2727; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .inline-text-editor::placeholder { color: inherit; opacity: 1; }
 .peers { display: flex; gap: 4px; }
-.peers span { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: white; font-size: 11px; }
+.peers span { position: relative; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: white; font-size: 11px; }
+.peers span::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 7px; height: 7px; border: 1px solid white; border-radius: 50%; background: #22c55e; }
+.live-tag { padding: 3px 6px; border-radius: 4px; background: #dcfce7; color: #166534; font-size: 10px; font-weight: 700; letter-spacing: .04em; }
+.remote-activity { position: absolute; z-index: 3; display: flex; align-items: flex-start; gap: 5px; pointer-events: none; transform: translate(-2px, -2px); white-space: nowrap; }
+.remote-cursor { width: 11px; height: 15px; background: #7c3aed; clip-path: polygon(0 0, 100% 68%, 58% 76%, 79% 100%, 61% 100%, 42% 79%, 21% 100%); filter: drop-shadow(0 1px 1px #0008); }
+.remote-activity-tag { margin-top: 9px; padding: 3px 6px; border-radius: 4px; background: #6d28d9; color: white; font-size: 10px; line-height: 1.2; box-shadow: 0 1px 4px #18243a55; }
 @media (max-width: 600px) { .workspace-header { gap: 8px; } .canvas-shell { overflow-x: auto; } canvas { min-width: 800px; } .card { margin-top: 28px; } }

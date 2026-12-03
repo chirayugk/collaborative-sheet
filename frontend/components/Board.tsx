@@ -4,16 +4,43 @@ import * as Y from 'yjs';
 import TextEditor from './TextEditor';
 import { API, uploadImageAsset } from '../lib/api';
 import { addElement, addImageElement, bounds, entries, frame, points, LOCAL, type Elements, type ElementMap, type Frame, type Kind, type Point } from '../lib/document';
+import type { Activity, ActivityUpdate } from '../lib/provider';
 
 type Tool = 'select' | 'eraser' | Exclude<Kind, 'image'>;
-type Gesture = { id: string; mode: 'move' | 'resize' | 'create' | 'pen'; start: Point; initial: Frame; box: Frame };
+type Gesture = { id: string; mode: 'move' | 'resize' | 'rotate' | 'create' | 'pen'; start: Point; initial: Frame; box: Frame; startAngle?: number; initialRotation?: number };
 const tools: [Tool, string][] = [['select', 'Select'], ['text', 'Text'], ['pen', 'Pen'], ['eraser', 'Eraser'], ['rect', 'Rectangle'], ['ellipse', 'Circle'], ['line', 'Line']];
 const WIDTH = 1600, HEIGHT = 1000;
 const MAX_IMAGE_SIZE = 2 * 1024 * 1024;
 const MAX_IMAGE_PIXELS = 40_000_000;
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/bmp'];
+const ROTATION_HANDLE_OFFSET = 24;
 
-export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string }) {
+function rotation(element: ElementMap): number {
+  const value = element.get('rotation');
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function imageLocalPoint(p: Point, f: Frame, angle: number): Point {
+  const dx = p.x - f.x - f.w / 2, dy = p.y - f.y - f.h / 2;
+  return { x: dx * Math.cos(angle) + dy * Math.sin(angle), y: -dx * Math.sin(angle) + dy * Math.cos(angle) };
+}
+
+function imageRotationHandle(f: Frame, angle: number): Point {
+  const distance = -f.h / 2 - ROTATION_HANDLE_OFFSET;
+  return { x: f.x + f.w / 2 - distance * Math.sin(angle), y: f.y + f.h / 2 + distance * Math.cos(angle) };
+}
+
+function textFrameFor(value: string, current: Frame, context: CanvasRenderingContext2D): Frame {
+  context.font = '22px system-ui';
+  const maxWidth = Math.max(40, Math.min(800, WIDTH - current.x - 8));
+  const lines = value.split('\n');
+  const widest = lines.reduce((width, line) => Math.max(width, context.measureText(line).width), 0);
+  const width = Math.min(maxWidth, Math.max(120, widest + 16));
+  const rows = lines.reduce((count, line) => count + Math.max(1, Math.ceil(context.measureText(line).width / Math.max(1, width - 16))), 0);
+  return { ...current, w: width, h: Math.min(Math.max(HEIGHT - current.y, 40), Math.max(60, rows * 28 + 12)) };
+}
+
+export default function Board({ doc, sheetId, activities, onActivity }: { doc: Y.Doc; sheetId: string; activities: Activity[]; onActivity: (activity: ActivityUpdate) => void }) {
   const elements = doc.getMap<ElementMap>('elements') as Elements;
   const canvas = useRef<HTMLCanvasElement>(null);
   const imageCache = useRef(new Map<string, HTMLImageElement>());
@@ -29,6 +56,8 @@ export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string })
   const gesture = useRef<Gesture | null>(null);
   const undo = useRef<Y.UndoManager | null>(null);
   const pointer = useRef<number | null>(null);
+  const lastPointer = useRef<Point>({ x: WIDTH / 2, y: HEIGHT / 2 });
+  const activityTarget = useRef<string | null>(null);
 
   useEffect(() => {
     const manager = new Y.UndoManager(elements, { trackedOrigins: new Set([LOCAL]), captureTimeout: 300 });
@@ -89,7 +118,11 @@ export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string })
             imageCache.current.set(imageId, image);
             image.src = `${API}/api/sheets/${sheetId}/images/${imageId}`;
           }
-          if (image.complete && image.naturalWidth > 0) ctx.drawImage(image, f.x, f.y, f.w, f.h);
+          if (image.complete && image.naturalWidth > 0) {
+            ctx.translate(f.x + f.w / 2, f.y + f.h / 2);
+            ctx.rotate(rotation(element));
+            ctx.drawImage(image, -f.w / 2, -f.h / 2, f.w, f.h);
+          }
         }
       } else if (kind === 'text') {
         if (id !== selected) {
@@ -114,9 +147,27 @@ export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string })
       ctx.restore();
       if (id === selected) {
         const b = bounds(element);
-        ctx.save(); ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
-        ctx.strokeRect(b.x - 4, b.y - 4, b.w + 8, b.h + 8);
-        ctx.setLineDash([]); ctx.fillStyle = '#2563eb'; ctx.fillRect(b.x + b.w - 6, b.y + b.h - 6, 12, 12); ctx.restore();
+        ctx.save(); ctx.strokeStyle = '#2563eb'; ctx.fillStyle = '#2563eb'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+        if (kind === 'image') {
+          const angle = rotation(element);
+          ctx.translate(b.x + b.w / 2, b.y + b.h / 2);
+          ctx.rotate(angle);
+          ctx.strokeRect(-b.w / 2 - 4, -b.h / 2 - 4, b.w + 8, b.h + 8);
+          ctx.setLineDash([]);
+          ctx.fillRect(b.w / 2 - 6, b.h / 2 - 6, 12, 12);
+          ctx.beginPath();
+          ctx.moveTo(0, -b.h / 2 - 4);
+          ctx.lineTo(0, -b.h / 2 - ROTATION_HANDLE_OFFSET);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, -b.h / 2 - ROTATION_HANDLE_OFFSET, 7, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.strokeRect(b.x - 4, b.y - 4, b.w + 8, b.h + 8);
+          ctx.setLineDash([]);
+          ctx.fillRect(b.x + b.w - 6, b.y + b.h - 6, 12, 12);
+        }
+        ctx.restore();
       }
     }
   }, [elements, selected, version, sheetId]);
@@ -128,9 +179,21 @@ export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string })
   function hit(p: Point): string | null {
     for (const [id, element] of entries(elements).reverse()) {
       const b = bounds(element);
+      if (element.get('kind') === 'image') {
+        const local = imageLocalPoint(p, b, rotation(element));
+        if (Math.abs(local.x) <= b.w / 2 + 8 && Math.abs(local.y) <= b.h / 2 + 8) return id;
+        continue;
+      }
       if (p.x >= b.x - 8 && p.x <= b.x + b.w + 8 && p.y >= b.y - 8 && p.y <= b.y + b.h + 8) return id;
     }
     return null;
+  }
+  function reportActivity(p: Point, id: string | null, action: ActivityUpdate['action']) {
+    activityTarget.current = id;
+    const element = id ? elements.get(id) : undefined;
+    const kind = element instanceof Y.Map ? element.get('kind') : undefined;
+    const label: ActivityUpdate['label'] = kind === 'text' ? 'Text box' : kind === 'image' ? 'Image' : kind === 'pen' ? 'Drawing' : kind ? 'Shape' : 'Canvas';
+    onActivity({ x: p.x, y: p.y, selected: id, label, action });
   }
   function erase(p: Point) {
     const id = hit(p);
@@ -145,12 +208,15 @@ export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string })
   function deleteSelected() {
     if (selected) doc.transact(() => elements.delete(selected), LOCAL);
     setSelected(null);
+    reportActivity(lastPointer.current, null, 'viewing');
   }
   function clearCanvas() {
     if (window.confirm('Clear all current elements for everyone? This can be undone locally.')) {
       undo.current?.stopCapturing();
       doc.transact(() => elements.clear(), LOCAL);
       undo.current?.stopCapturing();
+      activityTarget.current = null;
+      reportActivity(lastPointer.current, null, 'viewing');
     }
   }
   function exportBackup() {
@@ -228,11 +294,28 @@ export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string })
     event.currentTarget.setPointerCapture(event.pointerId);
     undo.current?.stopCapturing();
     const p = position(event);
+    lastPointer.current = p;
     if (tool === 'eraser') { erase(p); return; }
     if (tool === 'select') {
       const current = selected ? elements.get(selected) : undefined;
       if (current instanceof Y.Map) {
         const b = bounds(current);
+        if (current.get('kind') === 'image') {
+          const angle = rotation(current);
+          const local = imageLocalPoint(p, b, angle);
+          const handle = imageRotationHandle(b, angle);
+          if (Math.hypot(p.x - handle.x, p.y - handle.y) < 14) {
+            const center = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+            gesture.current = { id: selected!, mode: 'rotate', start: p, initial: frame(current), box: b, initialRotation: angle, startAngle: Math.atan2(p.y - center.y, p.x - center.x) };
+            reportActivity(p, selected, 'moving');
+            return;
+          }
+          if (Math.abs(local.x - b.w / 2) < 20 && Math.abs(local.y - b.h / 2) < 20) {
+            gesture.current = { id: selected!, mode: 'resize', start: p, initial: frame(current), box: b, initialRotation: angle };
+            reportActivity(p, selected, 'moving');
+            return;
+          }
+        }
         if (Math.hypot(p.x - b.x - b.w, p.y - b.y - b.h) < 20) {
           gesture.current = { id: selected!, mode: 'resize', start: p, initial: frame(current), box: b };
           return;
@@ -240,6 +323,7 @@ export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string })
       }
       const id = hit(p);
       setSelected(id);
+      reportActivity(p, id, 'viewing');
       if (id) {
         const element = elements.get(id)!;
         gesture.current = { id, mode: 'move', start: p, initial: frame(element), box: bounds(element) };
@@ -249,13 +333,21 @@ export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string })
     if (elements.size >= 1000) { window.alert('This MVP is limited to 1,000 elements per sheet.'); return; }
     const id = addElement(doc, elements, tool, p, color);
     setSelected(id);
+    lastPointer.current = p;
+    reportActivity(p, id, tool === 'text' ? 'editing' : 'moving');
     const element = elements.get(id)!;
     if (tool === 'text') { setTool('select'); return; }
     gesture.current = { id, mode: tool === 'pen' ? 'pen' : 'create', start: p, initial: frame(element), box: bounds(element) };
   }
   function move(event: React.PointerEvent<HTMLCanvasElement>) {
-    if (pointer.current !== event.pointerId) return;
+    if (pointer.current !== event.pointerId) {
+      const p = position(event);
+      lastPointer.current = p;
+      reportActivity(p, hit(p), 'viewing');
+      return;
+    }
     const p = position(event);
+    lastPointer.current = p;
     if (tool === 'eraser') { erase(p); return; }
     const g = gesture.current;
     if (!g) return;
@@ -273,9 +365,15 @@ export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string })
         if (element.get('kind') === 'line') element.set('reverse', (p.x - g.start.x) * (p.y - g.start.y) < 0);
       } else if (g.mode === 'move') {
         element.set('frame', { ...g.initial, x: g.initial.x + p.x - g.start.x, y: g.initial.y + p.y - g.start.y });
+      } else if (g.mode === 'rotate') {
+        const center = { x: g.initial.x + g.initial.w / 2, y: g.initial.y + g.initial.h / 2 };
+        const currentAngle = Math.atan2(p.y - center.y, p.x - center.x);
+        element.set('rotation', (g.initialRotation ?? 0) + currentAngle - (g.startAngle ?? currentAngle));
       } else if (element.get('kind') === 'image') {
-        const widthScale = (g.box.w + p.x - g.start.x) / g.box.w;
-        const heightScale = (g.box.h + p.y - g.start.y) / g.box.h;
+        const startLocal = imageLocalPoint(g.start, g.box, g.initialRotation ?? 0);
+        const currentLocal = imageLocalPoint(p, g.box, g.initialRotation ?? 0);
+        const widthScale = (g.box.w + currentLocal.x - startLocal.x) / g.box.w;
+        const heightScale = (g.box.h + currentLocal.y - startLocal.y) / g.box.h;
         const scale = Math.max(10 / Math.min(g.initial.w, g.initial.h), Math.abs(widthScale - 1) >= Math.abs(heightScale - 1) ? widthScale : heightScale);
         element.set('frame', { ...g.initial, w: g.initial.w * scale, h: g.initial.h * scale });
       } else {
@@ -284,12 +382,14 @@ export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string })
         element.set('frame', { x: g.box.x + (g.initial.x - g.box.x) * sx, y: g.box.y + (g.initial.y - g.box.y) * sy, w: g.initial.w * sx, h: g.initial.h * sy });
       }
     }, LOCAL);
+    reportActivity(p, g.id, 'moving');
   }
   function end(event: React.PointerEvent<HTMLCanvasElement>) {
     if (pointer.current !== event.pointerId) return;
     move(event);
     gesture.current = null;
     pointer.current = null;
+    reportActivity(lastPointer.current, activityTarget.current, 'viewing');
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     undo.current?.stopCapturing();
   }
@@ -315,6 +415,7 @@ export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string })
       const id = addImageElement(doc, elements, { x: (WIDTH - width) / 2, y: (HEIGHT - height) / 2 }, imageId, width, height);
       setSelected(id);
       setTool('select');
+      reportActivity({ x: WIDTH / 2, y: HEIGHT / 2 }, id, 'viewing');
     } catch (cause) {
       window.alert(cause instanceof Error ? cause.message : 'Could not add this image.');
     } finally {
@@ -327,6 +428,17 @@ export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string })
   const textFrame = active instanceof Y.Map && text instanceof Y.Text ? frame(active) : null;
   const suppliedTextColor = active instanceof Y.Map ? active.get('color') : undefined;
   const textColor = typeof suppliedTextColor === 'string' && /^#[0-9a-f]{6}$/i.test(suppliedTextColor) ? suppliedTextColor : '#18243a';
+  function resizeText(value: string) {
+    if (!(active instanceof Y.Map) || !(text instanceof Y.Text) || active.get('text') !== text) return;
+    const context = canvas.current?.getContext('2d');
+    if (!context) return;
+    const current = frame(active);
+    const next = textFrameFor(value, current, context);
+    if (Math.abs(current.w - next.w) > 1 || Math.abs(current.h - next.h) > 1) {
+      doc.transact(() => active.set('frame', next), LOCAL);
+    }
+    reportActivity(lastPointer.current, selected, 'editing');
+  }
 
   return <>
     <div className="toolbar" aria-label="Drawing tools">
@@ -339,6 +451,12 @@ export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string })
       <button title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z" onClick={undoAction}>Undo</button>
       <button title="Redo (Ctrl+Y or Ctrl+Shift+Z)" aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Y Meta+Shift+Z" onClick={redoAction}>Redo</button>
       <button title="Delete selected (Delete)" aria-keyshortcuts="Delete Backspace" disabled={!active} onClick={deleteSelected}>Delete</button>
+      <button title="Rotate selected image 90 degrees" disabled={active?.get('kind') !== 'image'} onClick={() => {
+        if (!(active instanceof Y.Map)) return;
+        undo.current?.stopCapturing();
+        doc.transact(() => active.set('rotation', rotation(active) + Math.PI / 2), LOCAL);
+        undo.current?.stopCapturing();
+      }}>Rotate image</button>
       <button title="Clear all (Shift+C)" aria-keyshortcuts="Shift+C" onClick={clearCanvas}>Clear</button>
       <button title="Export backup (Shift+B)" aria-keyshortcuts="Shift+B" onClick={exportBackup}>Export backup</button>
       <label className="import-label" title="Restore backup (Shift+I)">Restore backup<input ref={restoreInput} aria-label="Restore backup file" type="file" accept=".yjs" onChange={async event => {
@@ -366,16 +484,23 @@ export default function Board({ doc, sheetId }: { doc: Y.Doc; sheetId: string })
         </div>
       </details>
     </div>
-    <p className="hint">Select and drag to move. Drag the blue corner to resize; photos keep their proportions. Select a text box to edit it in place. Add images up to 2 MiB in size.</p>
+    <p className="hint">Select and drag to move. Drag the blue corner to resize; images keep their proportions. Drag the image handle or use Rotate image to turn it. Text boxes grow and shrink with their text. Add images up to 2 MiB in size.</p>
     {imageError && <p className="error" role="alert">{imageError}</p>}
     <div className="canvas-shell">
       <canvas aria-label="Shared canvas" ref={canvas} width={WIDTH} height={HEIGHT} onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end} />
-      {text instanceof Y.Text && textFrame && <TextEditor key={selected} text={text} color={textColor} style={{
+      {text instanceof Y.Text && textFrame && <TextEditor key={selected} text={text} color={textColor} onTextChange={resizeText} style={{
         left: `${(textFrame.x + 5) / WIDTH * 100}%`,
         top: `${(textFrame.y + 5) / HEIGHT * 100}%`,
         width: `${Math.max(1, textFrame.w - 16) / WIDTH * 100}%`,
         height: `${Math.max(1, textFrame.h - 16) / HEIGHT * 100}%`
       }} />}
+      {activities.map(activity => {
+        const action = activity.action === 'editing' ? 'Editing' : activity.action === 'moving' ? 'Moving' : 'Viewing';
+        return <div key={activity.id} className="remote-activity" style={{ left: `${activity.x / WIDTH * 100}%`, top: `${activity.y / HEIGHT * 100}%` }} title={`Collaborator ${activity.id} · ${action.toLowerCase()} ${activity.label.toLowerCase()}`}>
+          <span className="remote-cursor" />
+          <span className="remote-activity-tag">{activity.id.slice(0, 4)} · {action} {activity.label.toLowerCase()}</span>
+        </div>;
+      })}
     </div>
   </>;
 }

@@ -42,11 +42,20 @@ test('password access, concurrent text, offline merge, drawings and refresh', as
 
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   await clickBoard(page, 120, 120);
-  await expect(page.locator('.canvas-shell').getByLabel('Element text')).toHaveAttribute('placeholder', 'Select to edit text');
-  await page.getByLabel('Element text').fill('Shared text');
+  const editor = page.locator('.canvas-shell').getByLabel('Element text');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveAttribute('placeholder', 'Select to edit text');
+  await editor.fill('Shared text');
+  const shortWidth = await editor.evaluate(node => node.getBoundingClientRect().width);
+  await editor.fill('A much longer line that should expand the text box width substantially.');
+  await expect.poll(() => editor.evaluate(node => node.getBoundingClientRect().width)).toBeGreaterThan(shortWidth);
+  const longWidth = await editor.evaluate(node => node.getBoundingClientRect().width);
+  await editor.fill('Shared text');
+  await expect.poll(() => editor.evaluate(node => node.getBoundingClientRect().width)).toBeLessThan(longWidth);
   await saved(page);
   await clickBoard(second, 150, 140);
   await expect(second.getByLabel('Element text')).toHaveValue('Shared text');
+  await expect(page.locator('.remote-activity-tag')).toContainText('Viewing text box');
 
   await secondContext.setOffline(true);
   await expect(second.getByTestId('connection')).toContainText('Offline');
@@ -123,9 +132,21 @@ test('shared images upload, resize, and survive refresh', async ({ browser, page
   const afterResize = await pixels(page);
   expect(afterResize).not.toBe(beforeResize);
 
+  await clickBoard(page, 1500, 900);
+  await clickBoard(second, 1500, 900);
+  const beforeRotate = await pixels(page);
+  await clickBoard(page, 800, 500);
+  await page.getByRole('button', { name: 'Rotate image' }).click();
+  await saved(page);
+  await clickBoard(page, 1500, 900);
+  await clickBoard(second, 1500, 900);
+  await expect.poll(() => pixels(second)).toBe(await pixels(page));
+  const afterRotate = await pixels(page);
+  expect(afterRotate).not.toBe(beforeRotate);
+
   await second.reload();
   await saved(second);
-  await expect.poll(() => pixels(second)).toBe(afterResize);
+  await expect.poll(() => pixels(second)).toBe(afterRotate);
   await secondContext.close();
 });
 

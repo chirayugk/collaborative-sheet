@@ -16,7 +16,7 @@ from .collaboration import Hub, Peer, MAX_DOCUMENT
 from .config import settings
 from .database import Session, engine
 from .models import Credential, ImageAsset, Sheet
-from .schemas import ClientUpdate, PasswordInput
+from .schemas import ClientActivity, ClientUpdate, PasswordInput
 from .security import authorized, check_password, cookie_name, hasher, limiter, require_access, require_origin, signer, throttle, token
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -203,13 +203,26 @@ async def websocket_endpoint(ws: WebSocket, sheet_id: str):
                 break
             now = time.monotonic()
             if now - peer.rate_started >= 10:
-                peer.rate_started, peer.messages, peer.bytes_received = now, 0, 0
-            peer.messages += 1
+                peer.rate_started, peer.messages, peer.activity_messages, peer.bytes_received = now, 0, 0, 0
             peer.bytes_received += len(raw)
-            if peer.messages > 240 or peer.bytes_received > 8 * 1024 * 1024:
+            if peer.bytes_received > 8 * 1024 * 1024:
                 await peer.close(1013)
                 break
-            message = ClientUpdate.model_validate_json(raw)
+            payload = json.loads(raw)
+            if isinstance(payload, dict) and payload.get("type") == "activity":
+                peer.activity_messages += 1
+                if peer.activity_messages > 60:
+                    await peer.close(1013)
+                    break
+                activity = ClientActivity.model_validate(payload)
+                peer.activity = activity.model_dump(exclude={"type"})
+                await room.presence()
+                continue
+            peer.messages += 1
+            if peer.messages > 240:
+                await peer.close(1013)
+                break
+            message = ClientUpdate.model_validate(payload)
             data = base64.b64decode(message.data, validate=True)
             if len(data) > MAX_DOCUMENT:
                 await peer.close(1009)

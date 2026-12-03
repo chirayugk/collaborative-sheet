@@ -4,7 +4,7 @@ A working, deliberately bounded collaborative whiteboard MVP. Read sections 1–
 
 ## 1. Architecture and technology decisions
 
-The application has three screens: home, sheet creation, and a password-protected shared canvas. The canvas supports text boxes, image uploads, pen strokes, object erasing, rectangles, ellipses/circles, lines, selection, movement, resizing, local undo/redo, clear, backup export/restore, connection status, and anonymous collaborator indicators. Images are shared and saved with the sheet; PNG, JPEG, WebP, GIF, AVIF, and BMP files up to 2 MiB are supported. Image resizing preserves proportions.
+The application has three screens: home, sheet creation, and a password-protected shared canvas. The canvas supports text boxes, image uploads, pen strokes, object erasing, rectangles, ellipses/circles, lines, selection, movement, resizing, local undo/redo, clear, backup export/restore, connection status, and anonymous collaborator indicators. Images are shared and saved with the sheet; PNG, JPEG, WebP, GIF, AVIF, and BMP files up to 2 MiB are supported. Image resizing preserves proportions and rotation is collaborative. Text boxes auto-fit their content, and live collaborator cursors indicate where peers are working.
 
 ```
 Next.js browser application
@@ -45,7 +45,7 @@ Redis is **not needed** here. Exactly one backend process owns all live rooms. A
 - Circles are created using the Circle tool; equal width/height gives a circle, otherwise an ellipse.
 - The canvas is a fixed 1600 × 1000 logical surface, responsively displayed. There is no pan/zoom or infinite world.
 - Text is edited in a lightweight inline textarea over the selected text box, not a rich-text/contenteditable engine. IME-heavy editing is not specifically optimized.
-- Presence identifies browser connections, not verified people. Multiple tabs count separately. There are no remote cursor trails.
+- Presence identifies browser connections, not verified people. Multiple tabs count separately. Remote cursors and activity labels are ephemeral and are not saved with the sheet.
 - Undo is local to this browser session and tracks locally originated transactions. It is not a permanent version-history feature.
 - No password recovery, password rotation, owner role, or collaborator revocation is included. Everyone with the password has equal editing authority.
 - Latency cannot be zero. Offline availability cannot imply immediate server durability.
@@ -62,6 +62,7 @@ The root `elements` is a `Y.Map`. Each element is a nested `Y.Map` with a stable
 - `text`: `Y.Text`, for character-level collaborative editing.
 - `points`: `Y.Array` of relative points for pen strokes.
 - `imageId`: sheet-scoped uploaded image ID; the image bytes are stored separately in PostgreSQL.
+- `rotation`: optional image angle in radians; older image elements default to zero rotation.
 
 Image bytes are not embedded in Yjs updates or `.yjs` exports. A database backup includes them; restoring a `.yjs` export alone does not.
 
@@ -98,14 +99,14 @@ The server never uses state-vector equality alone to discard an update: deletion
 
 ### Protocol
 
-Client JSON message: `{type:"update", seq: positiveInteger, data: base64YjsV1Update}`.
+Client JSON messages: `{type:"update", seq: positiveInteger, data: base64YjsV1Update}` and ephemeral `{type:"activity", x, y, selected, label, action}`.
 
 Server messages:
 
-- `sync`: `update`, `vector`, and your anonymous connection ID.
+- `sync`: `update`, `vector`, your anonymous connection ID, and negotiated protocol features.
 - `update`: committed incremental `data`.
 - `ack`: committed client `seq`.
-- `presence`: current peer IDs.
+- `presence`: current peer IDs and ephemeral cursor/activity details.
 - `error`: human-readable message.
 
 Binary CRDT payloads are base64-encoded inside JSON for a small and inspectable protocol. This adds roughly 33% binary-size overhead. Binary framing is a sensible next optimization, not necessary for this bounded MVP. Standard WebSocket ping/pong is handled by Uvicorn.
@@ -386,10 +387,10 @@ The browser test creates a sheet, unlocks a second isolated context, rejects a w
 1. Create a sheet with a long password; verify the URL has a 32-character ID and no password.
 2. Open it in a private browser; wrong password must fail, correct password must work.
 3. Open two or three tabs. The connection count should match active sockets.
-4. Create a text box with Text, then click the canvas. Type into the editor below. On other tabs use Select and click the same box. Verify typing and cursor-local editing.
+4. Create a text box with Text, then click the canvas. The editor focuses automatically; type directly. Verify its frame grows and shrinks with the text. On other tabs use Select and click the same box.
 5. Type into the same box in two tabs concurrently. Add text at different positions; verify convergence.
 6. Draw simultaneously in different tabs. Both strokes should survive.
-7. Create rectangles, circles, and lines. Drag with Select; resize using the blue corner. Drag the same object in two tabs and verify that both eventually display the same winning frame.
+7. Create rectangles, circles, and lines. Drag with Select; resize using the blue corner. Select an image and rotate it with the rotation handle or Rotate image button. Drag the same object in two tabs and verify that both eventually display the same winning frame; confirm live cursors and activity labels are visible.
 8. Erase an object. Verify disappearance remotely. Undo/redo locally and verify synchronized effects.
 9. Clear the canvas and undo. Concurrent new elements may survive clear by design.
 10. Wait for `Saved to server`, refresh one browser, and verify recovery.
@@ -529,7 +530,7 @@ Monitor disk space, backup age, database health, commit latency, authentication 
 
 **HTTP 429:** wait a minute. The demo has conservative limits; automated loops and several users behind a proxy can share an IP quota.
 
-**No Text editor:** choose Text and click the canvas, or Select and click an existing text box. Text input appears below the canvas.
+**No Text editor:** choose Text and click the canvas, or Select and click an existing text box. The inline text editor should focus automatically.
 
 **Canvas interaction seems inaccurate:** hit-testing is bounding-box based, intentionally lightweight. Select overlapping objects from visually exposed areas; there is no layer panel.
 

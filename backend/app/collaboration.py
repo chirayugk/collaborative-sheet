@@ -31,7 +31,9 @@ class Peer:
     last_seq: int = 0
     rate_started: float = field(default_factory=time.monotonic)
     messages: int = 0
+    activity_messages: int = 0
     bytes_received: int = 0
+    activity: dict | None = None
 
     async def send(self, data: dict):
         if not self.alive:
@@ -65,7 +67,12 @@ class Room:
         await asyncio.gather(*(peer.send(message) for peer in list(self.peers)))
 
     async def presence(self):
-        await self.broadcast({"type": "presence", "peers": sorted(peer.id for peer in self.peers if peer.alive)})
+        active = [peer for peer in self.peers if peer.alive]
+        await self.broadcast({
+            "type": "presence",
+            "peers": sorted(peer.id for peer in active),
+            "activities": [{"id": peer.id, **peer.activity} for peer in active if peer.activity],
+        })
 
 
 class Hub:
@@ -116,7 +123,7 @@ class Hub:
                     raise ValueError("This sheet has reached its 32-connection limit")
                 room.peers.add(peer)
                 room.touched = time.monotonic()
-                await peer.send({"type": "sync", "update": encode(room.doc.get_update()), "vector": encode(room.doc.get_state()), "you": peer.id})
+                await peer.send({"type": "sync", "update": encode(room.doc.get_update()), "vector": encode(room.doc.get_state()), "you": peer.id, "features": ["activity"]})
                 await room.presence()
             return room
 

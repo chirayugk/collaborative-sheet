@@ -4,10 +4,21 @@ import { API } from './api';
 export type Connection = {
   status: string;
   peers: string[];
+  activities: Activity[];
   you: string;
   saved: boolean;
   error: string;
 };
+
+export type Activity = {
+  id: string;
+  x: number;
+  y: number;
+  selected: string | null;
+  label: 'Text box' | 'Image' | 'Shape' | 'Drawing' | 'Canvas';
+  action: 'viewing' | 'editing' | 'moving';
+};
+export type ActivityUpdate = Omit<Activity, 'id'>;
 
 function encode(bytes: Uint8Array): string {
   let value = '';
@@ -18,10 +29,22 @@ function decode(value: string): Uint8Array {
   return Uint8Array.from(atob(value), c => c.charCodeAt(0));
 }
 
+function isActivity(value: unknown): value is Activity {
+  if (!value || typeof value !== 'object') return false;
+  const activity = value as Partial<Activity>;
+  return typeof activity.id === 'string' &&
+    typeof activity.x === 'number' && Number.isFinite(activity.x) &&
+    typeof activity.y === 'number' && Number.isFinite(activity.y) &&
+    (activity.selected === null || typeof activity.selected === 'string') &&
+    ['Text box', 'Image', 'Shape', 'Drawing', 'Canvas'].includes(activity.label ?? '') &&
+    ['viewing', 'editing', 'moving'].includes(activity.action ?? '');
+}
+
 export class SheetProvider {
   private socket?: WebSocket;
   private stopped = false;
   private ready = false;
+  private activityEnabled = false;
   private attempt = 0;
   private sequence = 0;
   private revision = 0;
@@ -30,7 +53,10 @@ export class SheetProvider {
   private inflight = new Map<number, number>();
   private reconnectTimer?: ReturnType<typeof setTimeout>;
   private batchTimer: ReturnType<typeof setInterval>;
-  private state: Connection = { status: 'Connecting', peers: [], you: '', saved: false, error: '' };
+  private activityTimer?: ReturnType<typeof setTimeout>;
+  private lastActivityAt = 0;
+  private pendingActivity?: ActivityUpdate;
+  private state: Connection = { status: 'Connecting', peers: [], activities: [], you: '', saved: false, error: '' };
 
   constructor(private id: string, private doc: Y.Doc, private report: (state: Connection) => void, private expired: () => void) {
     doc.on('update', this.onUpdate);
@@ -56,6 +82,27 @@ export class SheetProvider {
     this.inflight.set(seq, this.revision);
     this.socket.send(JSON.stringify({ type: 'update', seq, data: encode(update) }));
     this.emit();
+  }
+
+  sendActivity(activity: ActivityUpdate) {
+    this.pendingActivity = activity;
+    this.flushActivity();
+  }
+
+  private flushActivity() {
+    if (!this.ready || !this.activityEnabled || !this.pendingActivity || !this.socket || this.socket.readyState !== WebSocket.OPEN) return;
+    const wait = Math.max(0, 200 - (Date.now() - this.lastActivityAt));
+    if (wait) {
+      if (!this.activityTimer) this.activityTimer = setTimeout(() => {
+        this.activityTimer = undefined;
+        this.flushActivity();
+      }, wait);
+      return;
+    }
+    const activity = this.pendingActivity;
+    this.pendingActivity = undefined;
+    this.lastActivityAt = Date.now();
+    this.socket.send(JSON.stringify({ type: 'activity', ...activity }));
   }
 
   private flush() {
@@ -98,9 +145,11 @@ export class SheetProvider {
             this.state.status = 'Connected';
             this.state.error = '';
             this.state.you = message.you;
+            this.activityEnabled = Array.isArray(message.features) && message.features.includes('activity');
             this.pending = [];
             this.inflight.clear();
             this.send(Y.encodeStateAsUpdate(this.doc, decode(message.vector)));
+            this.flushActivity();
           } else if (message.type === 'update') {
             Y.applyUpdate(this.doc, decode(message.data), this);
           } else if (message.type === 'ack') {
@@ -108,7 +157,8 @@ export class SheetProvider {
             if (revision !== undefined) this.acknowledged = Math.max(this.acknowledged, revision);
             this.inflight.delete(message.seq);
           } else if (message.type === 'presence') {
-            this.state.peers = message.peers;
+            if (Array.isArray(message.peers) && message.peers.every((peer: unknown) => typeof peer === 'string')) this.state.peers = message.peers;
+            if (Array.isArray(message.activities)) this.state.activities = message.activities.filter(isActivity);
           } else if (message.type === 'error') {
             this.state.error = message.message;
           }
@@ -121,10 +171,12 @@ export class SheetProvider {
       socket.onclose = event => {
         if (this.stopped || socket !== this.socket) return;
         this.ready = false;
+        this.activityEnabled = false;
         this.pending = [];
         this.inflight.clear();
         this.acknowledged = -1;
         this.state.peers = [];
+        this.state.activities = [];
         this.state.status = 'Offline — edits remain on this device';
         this.emit();
         if (event.code === 1009) {
@@ -148,6 +200,7 @@ export class SheetProvider {
     this.stopped = true;
     clearInterval(this.batchTimer);
     clearTimeout(this.reconnectTimer);
+    clearTimeout(this.activityTimer);
     this.doc.off('update', this.onUpdate);
     this.socket?.close();
   }
