@@ -7,7 +7,8 @@ class Settings(BaseSettings):
     secret_key: str = Field(min_length=32)
     allowed_origins: str = (
         "https://collaborative-sheet-git-main-chirayu-s-gk.vercel.app,"
-        "https://collaborative-sheet-74ekk9loh-chirayu-s-gk.vercel.app"
+        "https://collaborative-sheet-74ekk9loh-chirayu-s-gk.vercel.app,"
+        "https://collaborative-sheet-nct9ksoce-chirayu-s-gk.vercel.app"
     )
     cookie_secure: bool = False
     access_ttl_seconds: int = Field(default=28800, ge=300, le=86400)
