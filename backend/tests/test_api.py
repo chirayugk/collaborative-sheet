@@ -69,7 +69,7 @@ def test_origin_and_validation(client):
     )
     assert preflight.status_code == 200
     assert preflight.headers["access-control-allow-origin"] == ORIGIN
-    vercel_origin = "https://collaborative-sheet-nct9ksoce-chirayu-s-gk.vercel.app"
+    vercel_origin = "https://collaborative-sheet-five.vercel.app"
     assert vercel_origin in settings.origins
     vercel_preflight = client.options(
         "/api/sheets",
