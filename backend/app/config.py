@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     allowed_origins: str = (
         "https://collaborative-sheet-git-main-chirayu-s-gk.vercel.app,"
         "https://collaborative-sheet-74ekk9loh-chirayu-s-gk.vercel.app,"
-        "https://collaborative-sheet-nct9ksoce-chirayu-s-gk.vercel.app",
+        "https://collaborative-sheet-nct9ksoce-chirayu-s-gk.vercel.app,"
         "https://collaborative-sheet-i0cpt22p2-chirayu-s-gk.vercel.app"
     )
     cookie_secure: bool = False
