@@ -46,11 +46,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Collaborative Sheet", lifespan=lifespan)
-origins = [
-    "https://collaborative-sheet-nct9ksoce-chirayu-s-gk.vercel.app",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-]
+origins = settings.origins
 
 app.add_middleware(
     CORSMiddleware,

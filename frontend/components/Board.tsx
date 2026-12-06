@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import * as Y from 'yjs';
 import TextEditor from './TextEditor';
 import { API, uploadImageAsset } from '../lib/api';
@@ -10,6 +11,7 @@ type Tool = 'select' | 'eraser' | Exclude<Kind, 'image'>;
 type Gesture = { id: string; mode: 'move' | 'resize' | 'rotate' | 'create' | 'pen'; start: Point; initial: Frame; box: Frame; startAngle?: number; initialRotation?: number };
 const tools: [Tool, string][] = [['select', 'Select'], ['text', 'Text'], ['pen', 'Pen'], ['eraser', 'Eraser'], ['rect', 'Rectangle'], ['ellipse', 'Circle'], ['line', 'Line']];
 const WIDTH = 1600, HEIGHT = 1000;
+const HEIGHT_STEP = 1000;
 const MAX_IMAGE_SIZE = 2 * 1024 * 1024;
 const MAX_IMAGE_PIXELS = 40_000_000;
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/bmp'];
@@ -30,17 +32,17 @@ function imageRotationHandle(f: Frame, angle: number): Point {
   return { x: f.x + f.w / 2 - distance * Math.sin(angle), y: f.y + f.h / 2 + distance * Math.cos(angle) };
 }
 
-function textFrameFor(value: string, current: Frame, context: CanvasRenderingContext2D): Frame {
+function textFrameFor(value: string, current: Frame, context: CanvasRenderingContext2D, canvasHeight: number): Frame {
   context.font = '22px system-ui';
   const maxWidth = Math.max(40, Math.min(800, WIDTH - current.x - 8));
   const lines = value.split('\n');
   const widest = lines.reduce((width, line) => Math.max(width, context.measureText(line).width), 0);
   const width = Math.min(maxWidth, Math.max(120, widest + 16));
   const rows = lines.reduce((count, line) => count + Math.max(1, Math.ceil(context.measureText(line).width / Math.max(1, width - 16))), 0);
-  return { ...current, w: width, h: Math.min(Math.max(HEIGHT - current.y, 40), Math.max(60, rows * 28 + 12)) };
+  return { ...current, w: width, h: Math.min(Math.max(canvasHeight - current.y, 40), Math.max(60, rows * 28 + 12)) };
 }
 
-export default function Board({ doc, sheetId, activities, onActivity }: { doc: Y.Doc; sheetId: string; activities: Activity[]; onActivity: (activity: ActivityUpdate) => void }) {
+export default function Board({ doc, sheetId, header, activities, onActivity }: { doc: Y.Doc; sheetId: string; header: ReactNode; activities: Activity[]; onActivity: (activity: ActivityUpdate) => void }) {
   const elements = doc.getMap<ElementMap>('elements') as Elements;
   const canvas = useRef<HTMLCanvasElement>(null);
   const imageCache = useRef(new Map<string, HTMLImageElement>());
@@ -49,6 +51,7 @@ export default function Board({ doc, sheetId, activities, onActivity }: { doc: Y
   const colorInput = useRef<HTMLInputElement>(null);
   const shortcutsHelp = useRef<HTMLDetailsElement>(null);
   const [tool, setTool] = useState<Tool>('select');
+  const [canvasHeight, setCanvasHeight] = useState(HEIGHT);
   const [color, setColor] = useState('#18243a');
   const [selected, setSelected] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
@@ -56,6 +59,7 @@ export default function Board({ doc, sheetId, activities, onActivity }: { doc: Y
   const gesture = useRef<Gesture | null>(null);
   const undo = useRef<Y.UndoManager | null>(null);
   const pointer = useRef<number | null>(null);
+  const canvasHeightRef = useRef(HEIGHT);
   const lastPointer = useRef<Point>({ x: WIDTH / 2, y: HEIGHT / 2 });
   const activityTarget = useRef<string | null>(null);
 
@@ -64,6 +68,34 @@ export default function Board({ doc, sheetId, activities, onActivity }: { doc: Y
     undo.current = manager;
     return () => { manager.destroy(); undo.current = null; };
   }, [elements]);
+
+  useEffect(() => {
+    const shell = canvas.current?.parentElement;
+    if (!shell) return;
+    const updateHeight = () => {
+      const width = shell.clientWidth;
+      if (!width) return;
+      const visibleHeight = Math.ceil(window.innerHeight * WIDTH / width / HEIGHT_STEP) * HEIGHT_STEP;
+      canvasHeightRef.current = Math.max(canvasHeightRef.current, visibleHeight);
+      setCanvasHeight(canvasHeightRef.current);
+    };
+    updateHeight();
+    window.addEventListener('resize', updateHeight);
+    return () => window.removeEventListener('resize', updateHeight);
+  }, []);
+
+  useEffect(() => {
+    const extendCanvas = () => {
+      const bounds = canvas.current?.getBoundingClientRect();
+      if (!bounds || window.scrollY <= 0 || bounds.bottom > window.innerHeight + 100) return;
+      const width = canvas.current?.clientWidth ?? 0;
+      const pageHeight = width ? Math.ceil(window.innerHeight * WIDTH / width / HEIGHT_STEP) * HEIGHT_STEP : HEIGHT_STEP;
+      canvasHeightRef.current += Math.max(HEIGHT_STEP, pageHeight);
+      setCanvasHeight(canvasHeightRef.current);
+    };
+    window.addEventListener('scroll', extendCanvas, { passive: true });
+    return () => window.removeEventListener('scroll', extendCanvas);
+  }, []);
 
   useEffect(() => {
     let scheduled = 0;
@@ -77,9 +109,9 @@ export default function Board({ doc, sheetId, activities, onActivity }: { doc: Y
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d');
     if (!ctx) return;
-    ctx.clearRect(0, 0, WIDTH, HEIGHT);
+    ctx.clearRect(0, 0, WIDTH, canvasHeight);
     ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    ctx.fillRect(0, 0, WIDTH, canvasHeight);
     for (const [id, element] of entries(elements)) {
       const f = frame(element), kind = element.get('kind');
       const supplied = element.get('color');
@@ -170,11 +202,11 @@ export default function Board({ doc, sheetId, activities, onActivity }: { doc: Y
         ctx.restore();
       }
     }
-  }, [elements, selected, version, sheetId]);
+  }, [elements, selected, version, sheetId, canvasHeight]);
 
   function position(event: React.PointerEvent<HTMLCanvasElement>): Point {
     const rect = event.currentTarget.getBoundingClientRect();
-    return { x: Math.max(0, Math.min(WIDTH, (event.clientX - rect.left) * WIDTH / rect.width)), y: Math.max(0, Math.min(HEIGHT, (event.clientY - rect.top) * HEIGHT / rect.height)) };
+    return { x: Math.max(0, Math.min(WIDTH, (event.clientX - rect.left) * WIDTH / rect.width)), y: Math.max(0, Math.min(canvasHeight, (event.clientY - rect.top) * canvasHeight / rect.height)) };
   }
   function hit(p: Point): string | null {
     for (const [id, element] of entries(elements).reverse()) {
@@ -193,7 +225,7 @@ export default function Board({ doc, sheetId, activities, onActivity }: { doc: Y
     const element = id ? elements.get(id) : undefined;
     const kind = element instanceof Y.Map ? element.get('kind') : undefined;
     const label: ActivityUpdate['label'] = kind === 'text' ? 'Text box' : kind === 'image' ? 'Image' : kind === 'pen' ? 'Drawing' : kind ? 'Shape' : 'Canvas';
-    onActivity({ x: p.x, y: p.y, selected: id, label, action });
+    onActivity({ x: p.x, y: Math.min(p.y, HEIGHT), selected: id, label, action });
   }
   function erase(p: Point) {
     const id = hit(p);
@@ -412,7 +444,9 @@ export default function Board({ doc, sheetId, activities, onActivity }: { doc: Y
       const width = sourceWidth * scale;
       const height = sourceHeight * scale;
       undo.current?.stopCapturing();
-      const id = addImageElement(doc, elements, { x: (WIDTH - width) / 2, y: (HEIGHT - height) / 2 }, imageId, width, height);
+      const rect = canvas.current?.getBoundingClientRect();
+      const visibleCenter = rect ? (window.innerHeight / 2 - rect.top) * canvasHeight / rect.height : canvasHeight / 2;
+      const id = addImageElement(doc, elements, { x: (WIDTH - width) / 2, y: Math.max(0, Math.min(canvasHeight - height, visibleCenter - height / 2)) }, imageId, width, height);
       setSelected(id);
       setTool('select');
       reportActivity({ x: WIDTH / 2, y: HEIGHT / 2 }, id, 'viewing');
@@ -433,7 +467,7 @@ export default function Board({ doc, sheetId, activities, onActivity }: { doc: Y
     const context = canvas.current?.getContext('2d');
     if (!context) return;
     const current = frame(active);
-    const next = textFrameFor(value, current, context);
+    const next = textFrameFor(value, current, context, canvasHeight);
     if (Math.abs(current.w - next.w) > 1 || Math.abs(current.h - next.h) > 1) {
       doc.transact(() => active.set('frame', next), LOCAL);
     }
@@ -441,6 +475,8 @@ export default function Board({ doc, sheetId, activities, onActivity }: { doc: Y
   }
 
   return <>
+    <div className="sheet-controls">
+      {header}
     <div className="toolbar" aria-label="Drawing tools">
       {tools.map(([value, label]) => {
         const shortcut = value === 'select' ? 'V' : value === 'ellipse' ? 'C' : value[0].toUpperCase();
@@ -484,23 +520,27 @@ export default function Board({ doc, sheetId, activities, onActivity }: { doc: Y
         </div>
       </details>
     </div>
-    <p className="hint">Select and drag to move. Drag the blue corner to resize; images keep their proportions. Drag the image handle or use Rotate image to turn it. Text boxes grow and shrink with their text. Add images up to 2 MiB in size.</p>
+    </div>
+    <p className="hint">Select and drag to move. Drag the blue corner to resize; images keep their proportions. Drag the image handle or use Rotate image to turn it. Text boxes grow and shrink with their text. Add images up to 2 MiB in size. Scroll down to extend the sheet.</p>
     {imageError && <p className="error" role="alert">{imageError}</p>}
-    <div className="canvas-shell">
-      <canvas aria-label="Shared canvas" ref={canvas} width={WIDTH} height={HEIGHT} onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end} />
-      {text instanceof Y.Text && textFrame && <TextEditor key={selected} text={text} color={textColor} onTextChange={resizeText} style={{
-        left: `${(textFrame.x + 5) / WIDTH * 100}%`,
-        top: `${(textFrame.y + 5) / HEIGHT * 100}%`,
-        width: `${Math.max(1, textFrame.w - 16) / WIDTH * 100}%`,
-        height: `${Math.max(1, textFrame.h - 16) / HEIGHT * 100}%`
-      }} />}
-      {activities.map(activity => {
-        const action = activity.action === 'editing' ? 'Editing' : activity.action === 'moving' ? 'Moving' : 'Viewing';
-        return <div key={activity.id} className="remote-activity" style={{ left: `${activity.x / WIDTH * 100}%`, top: `${activity.y / HEIGHT * 100}%` }} title={`Collaborator ${activity.id} · ${action.toLowerCase()} ${activity.label.toLowerCase()}`}>
-          <span className="remote-cursor" />
-          <span className="remote-activity-tag">{activity.id.slice(0, 4)} · {action} {activity.label.toLowerCase()}</span>
-        </div>;
-      })}
+    <div className="canvas-stage">
+      <div className="canvas-shell">
+        <canvas aria-label="Shared canvas" ref={canvas} width={WIDTH} height={canvasHeight} onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end} />
+        {text instanceof Y.Text && textFrame && <TextEditor key={selected} text={text} color={textColor} onTextChange={resizeText} style={{
+          left: `${(textFrame.x + 5) / WIDTH * 100}%`,
+          top: `${(textFrame.y + 5) / canvasHeight * 100}%`,
+          width: `${Math.max(1, textFrame.w - 16) / WIDTH * 100}%`,
+          height: `${Math.max(1, textFrame.h - 16) / canvasHeight * 100}%`
+        }} />}
+        {activities.map(activity => {
+          const action = activity.action === 'editing' ? 'Editing' : activity.action === 'moving' ? 'Moving' : 'Viewing';
+          return <div key={activity.id} className="remote-activity" style={{ left: `${activity.x / WIDTH * 100}%`, top: `${activity.y / canvasHeight * 100}%` }} title={`Collaborator ${activity.id} · ${action.toLowerCase()} ${activity.label.toLowerCase()}`}>
+            <span className="remote-cursor" />
+            <span className="remote-activity-tag">{activity.id.slice(0, 4)} · {action} {activity.label.toLowerCase()}</span>
+          </div>;
+        })}
+      </div>
+      <div className="canvas-scroll-gutter" role="region" aria-label="Swipe here to scroll the sheet" />
     </div>
   </>;
 }

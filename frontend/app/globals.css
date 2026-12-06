@@ -18,7 +18,8 @@ p { line-height: 1.5; }
 .notice { padding: 10px 14px; background: #fff7d6; border-radius: 6px; overflow-wrap: anywhere; }
 .hint { font-size: 13px; color: #526178; margin: 8px 0; }
 .workspace { max-width: 1660px; padding: 12px; margin: auto; }
-.workspace-header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 8px 0 16px; font-size: 14px; }
+.sheet-controls { position: sticky; top: 0; z-index: 5; padding: 8px 0; background: #f4f6f9; border-bottom: 1px solid #cbd5e1; }
+.workspace-header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 0 0 8px; font-size: 14px; }
 .workspace-header strong { margin-right: auto; }
 .toolbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .toolbar button, .import-label { padding: 7px 9px; font-size: 13px; }
@@ -28,7 +29,9 @@ p { line-height: 1.5; }
 .keyboard-shortcuts summary { border: 1px solid #cbd5e1; border-radius: 6px; background: white; padding: 7px 9px; cursor: pointer; list-style-position: inside; }
 .shortcut-panel { position: absolute; z-index: 3; top: calc(100% + 6px); right: 0; width: min(390px, calc(100vw - 32px)); display: grid; gap: 5px; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; box-shadow: 0 8px 24px #18243a33; color: #526178; }
 .shortcut-panel strong { color: #18243a; margin-top: 3px; }
-.canvas-shell { position: relative; container-type: inline-size; border: 1px solid #cbd5e1; border-radius: 4px; overflow: hidden; background: white; }
+.canvas-stage { display: flex; align-items: stretch; }
+.canvas-shell { position: relative; flex: 1; min-width: 0; container-type: inline-size; border: 1px solid #cbd5e1; border-radius: 4px; overflow: hidden; background: white; }
+.canvas-scroll-gutter { display: none; }
 canvas { display: block; width: 100%; height: auto; touch-action: none; }
 .inline-text-editor { position: absolute; z-index: 1; margin: 0; padding: 0; border: 0 !important; border-radius: 0 !important; outline: none; background: transparent !important; font-size: 1.375cqw; line-height: 1.2727; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .inline-text-editor::placeholder { color: inherit; opacity: 1; }
@@ -39,4 +42,15 @@ canvas { display: block; width: 100%; height: auto; touch-action: none; }
 .remote-activity { position: absolute; z-index: 3; display: flex; align-items: flex-start; gap: 5px; pointer-events: none; transform: translate(-2px, -2px); white-space: nowrap; }
 .remote-cursor { width: 11px; height: 15px; background: #7c3aed; clip-path: polygon(0 0, 100% 68%, 58% 76%, 79% 100%, 61% 100%, 42% 79%, 21% 100%); filter: drop-shadow(0 1px 1px #0008); }
 .remote-activity-tag { margin-top: 9px; padding: 3px 6px; border-radius: 4px; background: #6d28d9; color: white; font-size: 10px; line-height: 1.2; box-shadow: 0 1px 4px #18243a55; }
-@media (max-width: 600px) { .workspace-header { gap: 8px; } .canvas-shell { overflow-x: auto; } canvas { min-width: 800px; } .card { margin-top: 28px; } }
+@media (max-width: 600px) {
+  .workspace { padding: 8px; }
+  .sheet-controls { padding: 6px 0; }
+  .workspace-header { gap: 6px 8px; font-size: 12px; }
+  .workspace-header strong { margin-right: auto; }
+  .toolbar { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+  .toolbar button, .import-label { flex: 0 0 auto; min-height: 40px; }
+  .canvas-shell { overflow-x: hidden; }
+  canvas { min-width: 0; }
+  .canvas-scroll-gutter { display: block; flex: 0 0 20px; touch-action: pan-y; border: 1px solid #cbd5e1; border-left: 0; border-radius: 0 4px 4px 0; background: repeating-linear-gradient(to bottom, #e2e8f0 0 1px, transparent 1px 18px); }
+  .card { margin-top: 28px; }
+}
