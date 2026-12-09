@@ -7,6 +7,7 @@ pydantic-settings==2.9.1
 argon2-cffi==23.1.0
 itsdangerous==2.2.0
 google-auth==2.40.3
+requests==2.32.4
 pycrdt>=0.12.0,<0.13.0
 httpx==0.28.1
 pytest==8.4.0
