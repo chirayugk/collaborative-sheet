@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Workspace from '../../../components/Workspace';
-import { request } from '../../../lib/api';
+import { request, requestJson } from '../../../lib/api';
+import { useAuth } from '../../../lib/auth';
 
 export default function SheetPage() {
   const { id } = useParams<{ id: string }>();
@@ -11,6 +12,8 @@ export default function SheetPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [accessNotice, setAccessNotice] = useState('');
+  const { user } = useAuth();
   const expired = useCallback(() => { setAuthorized(false); setError('Access expired. Enter the password again. Local edits are retained on this device.'); }, []);
 
   useEffect(() => {
@@ -21,12 +24,20 @@ export default function SheetPage() {
 
   if (!/^[a-f0-9]{32}$/.test(id)) return <main className="card"><h1>Invalid sheet link</h1><a href="/">Home</a></main>;
   if (checking) return <main className="card">Checking access…</main>;
-  if (authorized) return <Workspace id={id} expired={expired} />;
+  if (authorized) return <Workspace id={id} expired={expired} initialNotice={accessNotice} />;
   return <main className="card">
     <a href="/">← Home</a><h1>Unlock sheet</h1>
     <form onSubmit={async event => {
       event.preventDefault(); setBusy(true); setError('');
-      try { await request(`/api/sheets/${id}/access`, password); setPassword(''); setAuthorized(true); }
+      try {
+        await request(`/api/sheets/${id}/access`, password);
+        setPassword('');
+        if (user) {
+          try { await requestJson(`/api/sheets/${id}/join`, 'POST'); }
+          catch (cause) { setAccessNotice(cause instanceof Error ? `Sheet unlocked, but membership could not be saved: ${cause.message}` : 'Sheet unlocked, but membership could not be saved.'); }
+        }
+        setAuthorized(true);
+      }
       catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not unlock sheet'); }
       finally { setBusy(false); }
     }}>

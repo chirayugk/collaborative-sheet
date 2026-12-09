@@ -1,10 +1,29 @@
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+import re
 
 
 class PasswordInput(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     model_config = ConfigDict(extra="forbid")
+
+
+class GoogleCredential(BaseModel):
+    credential: str = Field(min_length=20, max_length=8192)
+    model_config = ConfigDict(extra="forbid")
+
+
+class InvitationInput(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls, value: str) -> str:
+        value = value.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
+            raise ValueError("Enter a valid email address")
+        return value
 
 
 class ClientUpdate(BaseModel):

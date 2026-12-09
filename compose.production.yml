@@ -20,6 +20,14 @@ services:
       ALLOWED_ORIGINS: https://${DOMAIN:?Required}
       COOKIE_SECURE: "true"
       ACCESS_TTL_SECONDS: "28800"
+      AUTH_TTL_SECONDS: "2592000"
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Required}
+      FRONTEND_URL: https://${DOMAIN:?Required}
+      SMTP_HOST: ${SMTP_HOST:?Required}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:?Required}
     depends_on:
       db:
         condition: service_healthy
@@ -29,6 +37,7 @@ services:
       context: ./frontend
       args:
         NEXT_PUBLIC_API_URL: ""
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Required}
     restart: unless-stopped
   proxy:
     image: caddy:2-alpine

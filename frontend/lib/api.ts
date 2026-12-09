@@ -13,6 +13,19 @@ export async function request(path: string, password?: string) {
   return result;
 }
 
+export async function requestJson<T = Record<string, unknown>>(path: string, method = 'GET', data?: unknown): Promise<T> {
+  const response = await fetch(`${API}${path}`, {
+    method,
+    credentials: 'include',
+    headers: data === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: data === undefined ? undefined : JSON.stringify(data),
+    cache: 'no-store'
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : `Request failed (${response.status})`);
+  return result as T;
+}
+
 export async function uploadImageAsset(sheetId: string, file: File): Promise<string> {
   const response = await fetch(`${API}/api/sheets/${sheetId}/images`, {
     method: 'POST',

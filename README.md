@@ -4,7 +4,7 @@ A working, deliberately bounded collaborative whiteboard MVP. Read sections 1–
 
 ## 1. Architecture and technology decisions
 
-The application has three screens: home, sheet creation, and a password-protected shared canvas. The canvas supports text boxes, image uploads, pen strokes, object erasing, rectangles, ellipses/circles, lines, selection, movement, resizing, local undo/redo, clear, backup export/restore, connection status, and anonymous collaborator indicators. Images are shared and saved with the sheet; PNG, JPEG, WebP, GIF, AVIF, and BMP files up to 2 MiB are supported. Image resizing preserves proportions and rotation is collaborative. Text boxes auto-fit their content, and live collaborator cursors indicate where peers are working.
+The application has a dashboard, sheet creation, invitation acceptance, and a shared canvas. Google sign-in gives users a persistent dashboard and owner/member access; existing password-protected sheet links continue to work. Owners can invite collaborators by email using expiring, single-use links. The canvas supports text boxes, image uploads, pen strokes, object erasing, rectangles, ellipses/circles, lines, selection, movement, resizing, local undo/redo, clear, backup export/restore, connection status, and anonymous collaborator indicators. Images are shared and saved with the sheet; PNG, JPEG, WebP, GIF, AVIF, and BMP files up to 2 MiB are supported. Image resizing preserves proportions and rotation is collaborative. Text boxes auto-fit their content, and live collaborator cursors indicate where peers are working.
 
 ```
 Next.js browser application
@@ -19,7 +19,7 @@ FastAPI / one process / one collaboration hub
           | async SQLAlchemy / psycopg
           v
 PostgreSQL
-  credentials + durable update batches + snapshots + image assets
+  users + memberships + invitations + sheet credentials + durable updates + snapshots + images
 ```
 
 ### Why CRDTs
@@ -47,7 +47,7 @@ Redis is **not needed** here. Exactly one backend process owns all live rooms. A
 - Text is edited in a lightweight inline textarea over the selected text box, not a rich-text/contenteditable engine. IME-heavy editing is not specifically optimized.
 - Presence identifies browser connections, not verified people. Multiple tabs count separately. Remote cursors and activity labels are ephemeral and are not saved with the sheet.
 - Undo is local to this browser session and tracks locally originated transactions. It is not a permanent version-history feature.
-- No password recovery, password rotation, owner role, or collaborator revocation is included. Everyone with the password has equal editing authority.
+- Password recovery/rotation and collaborator removal are not included. Anyone who unlocks a sheet with its password and signs in can add it to their dashboard; owners can invite collaborators by email.
 - Latency cannot be zero. Offline availability cannot imply immediate server durability.
 
 ## 2. Synchronization and conflict resolution
@@ -70,7 +70,7 @@ Independent objects and independent text insertions merge. Simultaneous changes 
 
 ### Initial connection and reconnect
 
-1. The user unlocks the sheet over HTTP. The backend sets an HttpOnly, sheet-scoped, signed, expiring cookie.
+1. The user unlocks the sheet over HTTP and receives an HttpOnly, sheet-scoped, signed, expiring cookie, or the backend authorizes a signed-in member using their account session.
 2. The browser restores its Yjs document from IndexedDB **after access verification**.
 3. The provider checks the session and opens a WebSocket. The server verifies origin, sheet identity, cookie signature, and expiration before accepting editing traffic.
 4. The server loads its latest durable snapshot and remaining update log if the room is not already in memory.
@@ -141,6 +141,9 @@ The two browser tabs should start from the same existing text before testing off
 | `collaborative_updates` | Global bigint update ID, sheet FK, bytea Yjs update batch, and commit-associated creation timestamp. Composite `(sheet_id,id)` index supports recovery scans. |
 | `document_snapshots` | One current snapshot per sheet, bytea CRDT state, covered update watermark, and snapshot timestamp. |
 | `sheet_images` | Uploaded PNG, JPEG, WebP, GIF, AVIF, or BMP bytes (maximum 2 MiB per file), referenced by shared image elements. |
+| `users` | Google account subject, verified email, display name, and optional avatar. |
+| `sheet_memberships` | Persistent user-to-sheet access with owner/editor roles. |
+| `sheet_invitations` | Hashed one-time invite tokens, recipient email, expiry, and acceptance state; raw tokens are emailed, not stored. |
 
 Foreign keys use cascade delete. The snapshot watermark intentionally is not a foreign key to an update row: covered update rows are deleted.
 
@@ -447,6 +450,7 @@ Implemented:
 - Argon2id password hashing with bounded concurrent hashing jobs.
 - Validated password lengths, generated sheet identifiers, and no passwords in URLs.
 - HttpOnly, sheet-path-scoped signed access cookies. Cookies use SameSite=Lax locally and SameSite=None with Secure in HTTPS deployments, allowing a separately hosted frontend and API to share access. Cookie lifetime and established WebSocket lifetime are enforced.
+- Google ID tokens are verified by the backend against the configured OAuth client ID; account sessions use a separate signed HttpOnly cookie. Invitation tokens are random, hashed at rest, recipient-email checked, single-use, and expire after seven days.
 - Cookie credentials on both HTTP and WebSocket connections, explicit origin checks, and explicit credentialed CORS allowlist.
 - Rate limits for creation, password attempts, connection establishment, and per-WebSocket traffic.
 - Bounded HTTP bodies, WebSocket payloads, queued data, document state, clients, rooms, and browser rendering.
@@ -556,3 +560,19 @@ Monitor disk space, backup age, database health, commit latency, authentication 
 - Add ownership/password rotation/revocation if collaborators are not equally trusted.
 - Benchmark the bounded single-process hub before increasing capacity.
 - Treat multi-worker support as an architectural change requiring durable room ownership, fan-out, fencing, and recovery tests.
+
+## 13. Google accounts and email sharing
+
+Google sign-in is implemented with Google Identity Services in the browser and Google ID-token verification in the backend. The backend creates or updates the local account from Google's verified subject and email, then sets a signed, HttpOnly session cookie. Google tokens are not stored in browser localStorage. The first sign-in creates the account; subsequent sign-ins use the same flow.
+
+To enable it:
+
+1. Create a Google OAuth **Web application** client ID in Google Cloud. Add the deployed frontend origin (or `http://localhost:3000` for local work) under authorized JavaScript origins.
+2. Set `GOOGLE_CLIENT_ID` in the project-root `.env`. Docker passes this value to the backend and embeds the public client ID in the frontend build.
+3. Configure the database migration by restarting/rebuilding the backend; its container runs `alembic upgrade head` before starting.
+
+To enable invitations, set `SMTP_HOST`, `SMTP_PORT` (normally `587`), `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM`. The SMTP account must permit authenticated STARTTLS mail. In production, also set `DOMAIN` and use the same OAuth client ID for both frontend and backend. `compose.production.yml` requires the Google and SMTP settings to avoid deploying an unusable sign-in/invitation UI. Never commit `.env` or paste credentials into source code.
+
+For a separately hosted frontend such as Vercel, configure `NEXT_PUBLIC_GOOGLE_CLIENT_ID` in the frontend project and redeploy; configure `GOOGLE_CLIENT_ID`, `FRONTEND_URL`, and SMTP variables in the backend environment. Set `ALLOWED_ORIGINS` to the exact frontend origin and enable Secure cookies over HTTPS.
+
+Signed-in users creating a sheet become its owner and see it in **Your sheets**. A signed-in user unlocking an existing password-protected sheet can add it to their dashboard; for legacy ownerless sheets, the first account to join becomes owner. Owners can send email invitations. Invitees must sign in with the invited email address and accept within seven days; the raw one-time token is only in the email URL, while the database stores its SHA-256 hash. Invitations do not disclose the sheet password. Existing password links and guest access continue to work.
