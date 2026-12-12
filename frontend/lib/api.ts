@@ -1,4 +1,6 @@
-const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim() ?? '';
+const configuredApiUrl = (process.env.NEXT_PUBLIC_API_URL?.trim() || 'https://collaborative-sheet-d6aq.onrender.com')
+  .replace(/^https?:\/\/https?:\/\//i, 'https://')
+  .replace(/\/+$/, '');
 
 export const API = configuredApiUrl === '/'
   ? ''

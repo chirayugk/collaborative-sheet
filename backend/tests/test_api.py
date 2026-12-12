@@ -81,6 +81,17 @@ def test_origin_and_validation(client):
     )
     assert vercel_preflight.status_code == 200
     assert vercel_preflight.headers["access-control-allow-origin"] == vercel_origin
+    preview_origin = "https://collaborative-sheet-bguiydbwb-chirayu-s-gk.vercel.app"
+    preview_preflight = client.options(
+        "/api/sheets",
+        headers={
+            "Origin": preview_origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert preview_preflight.status_code == 200
+    assert preview_preflight.headers["access-control-allow-origin"] == preview_origin
     assert client.post("/api/sheets", json={"password": "long-password"}, headers={"Origin": "https://evil.invalid"}).status_code == 403
     assert client.post("/api/sheets", json={"password": "short"}, headers={"Origin": ORIGIN}).status_code == 422
     assert client.post("/api/sheets", content="x" * 5000, headers={"Origin": ORIGIN}).status_code == 413

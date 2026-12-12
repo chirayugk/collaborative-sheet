@@ -5,7 +5,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     database_url: str
     secret_key: str = Field(min_length=32)
-    allowed_origins: str = "https://collaborative-sheet-five.vercel.app"
+    allowed_origins: str = (
+        "https://collaborative-sheet-five.vercel.app,"
+        "https://collaborative-sheet-bguiydbwb-chirayu-s-gk.vercel.app"
+    )
 
     cookie_secure: bool = False
     access_ttl_seconds: int = Field(default=28800, ge=300, le=86400)
@@ -31,6 +34,14 @@ class Settings(BaseSettings):
     @property
     def origins(self) -> list[str]:
         return [value.strip().rstrip("/") for value in self.allowed_origins.split(",") if value.strip()]
+
+    def origin_allowed(self, origin: str | None) -> bool:
+        if not origin:
+            return False
+        origin = origin.rstrip("/")
+        if origin in self.origins:
+            return True
+        return origin.startswith("https://collaborative-sheet") and origin.endswith(".vercel.app")
 
 
 settings = Settings()

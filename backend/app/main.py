@@ -59,6 +59,7 @@ origins = settings.origins
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
+    allow_origin_regex=r"^https://collaborative-sheet(?:-[a-z0-9-]+)*\.vercel\.app/?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -431,7 +432,7 @@ async def websocket_endpoint(ws: WebSocket, sheet_id: str):
                     access_expiry = timestamp.timestamp() + settings.auth_ttl_seconds
             except BadSignature:
                 pass
-    if not ID_PATTERN.fullmatch(sheet_id) or ws.headers.get("origin") not in settings.origins or access_expiry is None:
+    if not ID_PATTERN.fullmatch(sheet_id) or not settings.origin_allowed(ws.headers.get("origin")) or access_expiry is None:
         await ws.close(code=1008)
         return
     if not limiter.allow(f"ws:{ip}", 120):
