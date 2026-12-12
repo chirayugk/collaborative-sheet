@@ -117,7 +117,7 @@ export function GoogleSignInButton() {
     return () => { active = false; };
   }, [signIn]);
 
-  if (!googleClientId) return <span className="hint">Google sign-in is not configured.</span>;
+  if (!googleClientId) return <span className="hint">Google sign-in is unavailable because NEXT_PUBLIC_GOOGLE_CLIENT_ID is not configured.</span>;
   return <div>
     <div ref={containerRef} />
     {(error || authError) && <p className="error" role="alert">{error || authError}</p>}

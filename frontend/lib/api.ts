@@ -1,4 +1,8 @@
-const configuredApiUrl = (process.env.NEXT_PUBLIC_API_URL?.trim() || 'https://collaborative-sheet-d6aq.onrender.com')
+const configuredApiUrl = (
+  typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app')
+    ? ''
+    : process.env.NEXT_PUBLIC_API_URL?.trim() ?? ''
+)
   .replace(/^https?:\/\/https?:\/\//i, 'https://')
   .replace(/\/+$/, '');
 

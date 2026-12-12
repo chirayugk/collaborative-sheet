@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://collaborative-sheet-d6aq.onrender.com/api/:path*"
+    }
+  ]
+}
