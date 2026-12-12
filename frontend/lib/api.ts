@@ -1,4 +1,8 @@
-export const API = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
+const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim() ?? '';
+
+export const API = configuredApiUrl === '/'
+  ? ''
+  : configuredApiUrl.replace(/\/+$/, '');
 
 export async function request(path: string, password?: string) {
   const response = await fetch(`${API}${path}`, {

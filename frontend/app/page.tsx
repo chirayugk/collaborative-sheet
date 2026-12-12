@@ -60,7 +60,7 @@ export default function Home() {
       </ul> : <p className="hint">Your joined and created sheets will appear here.</p>}
     </section> : !loading && <p className="hint">Sign in with Google to keep a dashboard of sheets you create or join.</p>}
     <form onSubmit={openSheet}>
-      <label>Open a shared link<input aria-label="Sheet URL" value={url} onChange={event => setUrl(event.target.value)} placeholder="http://localhost:3000/sheet/…" required /></label>
+      <label>Open a shared link<input aria-label="Sheet URL" value={url} onChange={event => setUrl(event.target.value)} placeholder="https://sheet.example.com/sheet/…" required /></label>
       <button>Open sheet</button>
       {error && <p role="alert" className="error">{error}</p>}
     </form>
