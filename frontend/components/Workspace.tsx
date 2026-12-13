@@ -2,14 +2,41 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
+import ShareSheet from './ShareSheet';
 import { SheetProvider, type ActivityUpdate, type Connection } from '../lib/provider';
+import { requestJson } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import Board from './Board';
 
-export default function Workspace({ id, expired }: { id: string; expired: () => void }) {
+export default function Workspace({ id, expired, initialNotice = '' }: { id: string; expired: () => void; initialNotice?: string }) {
   const [doc, setDoc] = useState<Y.Doc | null>(null);
   const providerRef = useRef<SheetProvider | null>(null);
   const [connection, setConnection] = useState<Connection>({ status: 'Loading local copy', peers: [], activities: [], you: '', saved: false, error: '' });
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(initialNotice);
+  const [canInvite, setCanInvite] = useState(false);
+  const [isMember, setIsMember] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const { user } = useAuth();
+
+  useEffect(() => {
+    if (initialNotice) setNotice(initialNotice);
+  }, [initialNotice]);
+
+  useEffect(() => {
+    let active = true;
+    if (!user) {
+      setCanInvite(false);
+      setIsMember(false);
+      return;
+    }
+    void requestJson<{ can_invite: boolean; is_member: boolean }>(`/api/sheets/${id}/permissions`).then(result => {
+      if (active) setCanInvite(result.can_invite === true);
+      if (active) setIsMember(result.is_member === true);
+    }).catch(cause => {
+      if (active) setNotice(cause instanceof Error ? cause.message : 'Could not load sharing permissions');
+    });
+    return () => { active = false; };
+  }, [id, user]);
 
   useEffect(() => {
     let disposed = false;
@@ -56,7 +83,20 @@ export default function Workspace({ id, expired }: { id: string; expired: () => 
       const label = activity ? `${action} ${activity.label.toLowerCase()}` : 'Connected';
       return <span key={peer} title={`${peer === connection.you ? 'You' : 'Collaborator'} ${peer} · ${label}`} style={{ background: `hsl(${parseInt(peer.slice(0, 4), 16) % 360} 65% 40%)` }}>{peer.slice(0, 2)}</span>;
     })}</div>
-    <button onClick={async () => { try { await navigator.clipboard.writeText(window.location.href); setNotice('Link copied. Share the password separately.'); } catch { setNotice(window.location.href); } }}>Share link</button>
+    {user && !isMember && <button disabled={joining} onClick={async () => {
+      setJoining(true);
+      try {
+        await requestJson(`/api/sheets/${id}/join`, 'POST');
+        setIsMember(true);
+        setNotice('Sheet saved to your dashboard.');
+      } catch (cause) {
+        setNotice(cause instanceof Error ? cause.message : 'Could not save this sheet to your dashboard.');
+      } finally {
+        setJoining(false);
+      }
+    }}>{joining ? 'Saving…' : 'Save to my sheets'}</button>}
+    {canInvite && <ShareSheet id={id} />}
+    <button onClick={async () => { try { await navigator.clipboard.writeText(window.location.href); setNotice('Password link copied. Use Share to email an invitation without sharing the password.'); } catch { setNotice(window.location.href); } }}>Copy password link</button>
   </header>;
 
   return <main className="workspace">

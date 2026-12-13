@@ -63,7 +63,7 @@ def require_access(request: Request, sheet_id: str):
 
 
 def require_origin(request: Request):
-    if request.headers.get("origin") not in settings.origins:
+    if not settings.origin_allowed(request.headers.get("origin")):
         raise HTTPException(403, "Origin not allowed")
 
 

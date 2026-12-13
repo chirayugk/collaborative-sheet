@@ -1,16 +1,36 @@
-export const API = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
+const configuredApiUrl = (
+  typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app')
+    ? ''
+    : process.env.NEXT_PUBLIC_API_URL?.trim() ?? ''
+)
+  .replace(/^https?:\/\/https?:\/\//i, 'https://')
+  .replace(/\/+$/, '');
 
-export async function request(path: string, password?: string) {
+export const API = configuredApiUrl === '/'
+  ? ''
+  : configuredApiUrl.replace(/\/+$/, '');
+
+// WebSockets cannot pass through Vercel rewrites, so they always go straight to the backend.
+const DEFAULT_BACKEND_URL = 'https://collaborative-sheet-d6aq.onrender.com';
+export const WS_API = (process.env.NEXT_PUBLIC_API_URL?.trim() || (
+  typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app') ? DEFAULT_BACKEND_URL : ''
+))
+  .replace(/^https?:\/\/https?:\/\//i, 'https://')
+  .replace(/\/+$/, '')
+  .replace(/^\/$/, '');
+
+
+export async function requestJson<T = Record<string, unknown>>(path: string, method = 'GET', data?: unknown): Promise<T> {
   const response = await fetch(`${API}${path}`, {
-    method: password === undefined ? 'GET' : 'POST',
+    method,
     credentials: 'include',
-    headers: password === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: password === undefined ? undefined : JSON.stringify({ password }),
+    headers: data === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: data === undefined ? undefined : JSON.stringify(data),
     cache: 'no-store'
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : `Request failed (${response.status})`);
-  return result;
+  return result as T;
 }
 
 export async function uploadImageAsset(sheetId: string, file: File): Promise<string> {
