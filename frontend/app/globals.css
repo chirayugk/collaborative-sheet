@@ -25,6 +25,8 @@ form { display: grid; gap: 14px; }
 .share-sheet { display: grid; gap: 8px; }
 .share-sheet form { min-width: min(280px, calc(100vw - 48px)); padding: 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: white; }
 .share-sheet form p { margin: 0; }
+.share-sheet .invite-link { display: flex; gap: 6px; }
+.share-sheet .invite-link input { flex: 1; min-width: 0; font-size: 12px; }
 h1 { margin-top: 0; font-size: 1.8rem; }
 p { line-height: 1.5; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 20px 0; }
