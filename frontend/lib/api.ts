@@ -11,7 +11,10 @@ export const API = configuredApiUrl === '/'
   : configuredApiUrl.replace(/\/+$/, '');
 
 // WebSockets cannot pass through Vercel rewrites, so they always go straight to the backend.
-export const WS_API = (process.env.NEXT_PUBLIC_API_URL?.trim() ?? '')
+const DEFAULT_BACKEND_URL = 'https://collaborative-sheet-d6aq.onrender.com';
+export const WS_API = (process.env.NEXT_PUBLIC_API_URL?.trim() || (
+  typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app') ? DEFAULT_BACKEND_URL : ''
+))
   .replace(/^https?:\/\/https?:\/\//i, 'https://')
   .replace(/\/+$/, '')
   .replace(/^\/$/, '');

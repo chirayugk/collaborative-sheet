@@ -25,8 +25,20 @@ declare global {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? '';
+const buildTimeGoogleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ?? '';
 let googleScript: Promise<void> | null = null;
+let clientIdRequest: Promise<string> | null = null;
+
+// Prefer the build-time value; otherwise ask the backend, which already knows GOOGLE_CLIENT_ID.
+function loadGoogleClientId(): Promise<string> {
+  if (buildTimeGoogleClientId) return Promise.resolve(buildTimeGoogleClientId);
+  if (!clientIdRequest) {
+    clientIdRequest = requestJson<{ google_client_id: string | null }>('/api/auth/config')
+      .then(result => result.google_client_id?.trim() ?? '')
+      .catch(() => { clientIdRequest = null; return ''; });
+  }
+  return clientIdRequest;
+}
 
 function loadGoogleIdentity(): Promise<void> {
   if (window.google) return Promise.resolve();
@@ -98,6 +110,19 @@ export function GoogleSignInButton() {
   const { signIn, error: authError } = useAuth();
   const [error, setError] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
+  const [googleClientId, setGoogleClientId] = useState(buildTimeGoogleClientId);
+  const [clientIdLoaded, setClientIdLoaded] = useState(Boolean(buildTimeGoogleClientId));
+
+  useEffect(() => {
+    if (clientIdLoaded) return;
+    let active = true;
+    void loadGoogleClientId().then(id => {
+      if (!active) return;
+      setGoogleClientId(id);
+      setClientIdLoaded(true);
+    });
+    return () => { active = false; };
+  }, [clientIdLoaded]);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -115,9 +140,10 @@ export function GoogleSignInButton() {
       if (active) setError(cause instanceof Error ? cause.message : 'Google sign-in could not be loaded');
     });
     return () => { active = false; };
-  }, [signIn]);
+  }, [signIn, googleClientId]);
 
-  if (!googleClientId) return <span className="hint">Google sign-in is unavailable because NEXT_PUBLIC_GOOGLE_CLIENT_ID is not configured.</span>;
+  if (!clientIdLoaded) return <span className="hint">Loading sign-in…</span>;
+  if (!googleClientId) return <span className="hint">Google sign-in is unavailable: set GOOGLE_CLIENT_ID on the backend (or NEXT_PUBLIC_GOOGLE_CLIENT_ID on the frontend).</span>;
   return <div>
     <div ref={containerRef} />
     {(error || authError) && <p className="error" role="alert">{error || authError}</p>}
@@ -127,7 +153,7 @@ export function GoogleSignInButton() {
 export function AccountControl() {
   const { user, loading, error, signOut } = useAuth();
   const [signOutError, setSignOutError] = useState('');
-  if (loading) return <span className="hint">Loading account…</span>;
+  if (loading) return <span className="hint">Loading accountâ€¦</span>;
   if (!user) return <GoogleSignInButton />;
   return <div className="account-control">
     {user.picture && <img className="account-avatar" src={user.picture} alt="" referrerPolicy="no-referrer" />}

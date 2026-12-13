@@ -181,6 +181,12 @@ async def google_sign_in(payload: GoogleCredential, request: Request, response: 
     return user_data
 
 
+@app.get("/api/auth/config")
+async def auth_config():
+    # The OAuth client ID is public; serving it lets the frontend work without a build-time env var.
+    return {"google_client_id": settings.google_client_id or None}
+
+
 @app.get("/api/auth/me")
 async def auth_me(request: Request):
     user = await current_user(request)
