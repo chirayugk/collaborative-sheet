@@ -576,3 +576,21 @@ To enable invitations, set `SMTP_HOST`, `SMTP_PORT` (normally `587`), `SMTP_USER
 For a separately hosted frontend such as Vercel, configure `NEXT_PUBLIC_GOOGLE_CLIENT_ID` in the frontend project and redeploy; configure `GOOGLE_CLIENT_ID`, `FRONTEND_URL`, and SMTP variables in the backend environment. Set `ALLOWED_ORIGINS` to the exact frontend origin and enable Secure cookies over HTTPS.
 
 Signed-in users creating a sheet become its owner and see it in **Your sheets**. A signed-in user unlocking an existing password-protected sheet can add it to their dashboard; for legacy ownerless sheets, the first account to join becomes owner. Owners can send email invitations. Invitees must sign in with the invited email address and accept within seven days; the raw one-time token is only in the email URL, while the database stores its SHA-256 hash. Invitations do not disclose the sheet password. Existing password links and guest access continue to work.
+
+## Hosting: Render (backend) + Vercel (frontend)
+
+**Render web service** (Docker, root directory `backend`), environment:
+
+- `DATABASE_URL`: the Render PostgreSQL *internal* URL (`postgres://` is normalized automatically).
+- `SECRET_KEY`: at least 32 random characters.
+- `ALLOWED_ORIGINS`: your Vercel URL(s), comma separated. `https://collaborative-sheet*.vercel.app` previews are also accepted.
+- `COOKIE_SECURE=true`, `GOOGLE_CLIENT_ID`, `FRONTEND_URL` (your Vercel URL), optional `SMTP_*`.
+
+On start the container runs `python migrate.py` (Alembic with a 15 s `lock_timeout`; if another session blocks a schema change, it logs the blocker, terminates sessions stuck *idle in transaction*, and retries), then Uvicorn binds `$PORT`. A migration that still cannot get its lock fails the deploy quickly with the blocker in the log instead of hanging until Render's port-scan timeout.
+
+**Vercel project** (root directory `frontend`), environment:
+
+- `NEXT_PUBLIC_API_URL`: the Render URL, e.g. `https://collaborative-sheet-d6aq.onrender.com`. **Required**: on `*.vercel.app` HTTP calls go through the `vercel.json` rewrite (so the session cookie is first-party), but WebSockets cannot be rewritten by Vercel, so the editor connects to this URL directly using a short-lived ticket from `/api/sheets/{id}/session`.
+- `NEXT_PUBLIC_GOOGLE_CLIENT_ID`: same client ID as the backend. Add the Vercel URL to the OAuth client's authorized JavaScript origins.
+
+Keep the Render hostname in `frontend/vercel.json` in step with `NEXT_PUBLIC_API_URL`.

@@ -10,6 +10,12 @@ export const API = configuredApiUrl === '/'
   ? ''
   : configuredApiUrl.replace(/\/+$/, '');
 
+// WebSockets cannot pass through Vercel rewrites, so they always go straight to the backend.
+export const WS_API = (process.env.NEXT_PUBLIC_API_URL?.trim() ?? '')
+  .replace(/^https?:\/\/https?:\/\//i, 'https://')
+  .replace(/\/+$/, '')
+  .replace(/^\/$/, '');
+
 
 export async function requestJson<T = Record<string, unknown>>(path: string, method = 'GET', data?: unknown): Promise<T> {
   const response = await fetch(`${API}${path}`, {

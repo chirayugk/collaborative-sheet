@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { API } from './api';
+import { API, WS_API } from './api';
 
 export type Connection = {
   status: string;
@@ -130,7 +130,10 @@ export class SheetProvider {
         return;
       }
       if (!response.ok) throw new Error('Session check failed');
-      const url = new URL(`${API}/api/sheets/${this.id}/ws`, window.location.origin);
+      const session = await response.json().catch(() => ({}));
+      if (this.stopped) return;
+      const url = new URL(`${WS_API}/api/sheets/${this.id}/ws`, window.location.origin);
+      if (typeof session.ticket === 'string') url.searchParams.set('ticket', session.ticket);
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
       const socket = new WebSocket(url);
       this.socket = socket;

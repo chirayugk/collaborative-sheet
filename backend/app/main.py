@@ -16,7 +16,7 @@ from google.oauth2 import id_token
 from pydantic import ValidationError
 from sqlalchemy import select, text
 from starlette.concurrency import run_in_threadpool
-from .auth import AUTH_COOKIE, auth_user_id, make_auth_token
+from .auth import AUTH_COOKIE, auth_user_id, make_auth_token, make_ws_ticket, ws_ticket_user_id
 from .collaboration import Hub, Peer, MAX_DOCUMENT
 from .config import settings
 from .database import Session, engine
@@ -280,8 +280,8 @@ async def create_sheet(payload: CreateSheetInput, request: Request):
 @app.get("/api/sheets/{sheet_id}/session")
 async def session(sheet_id: str, request: Request):
     valid_id(sheet_id)
-    await require_sheet_access(request, sheet_id)
-    return {"ok": True}
+    user = await require_sheet_access(request, sheet_id)
+    return {"ok": True, "ticket": make_ws_ticket(user.id, sheet_id)}
 
 
 @app.patch("/api/sheets/{sheet_id}")
@@ -371,8 +371,7 @@ async def accept_invitation(invite_token: str, request: Request):
 async def websocket_endpoint(ws: WebSocket, sheet_id: str):
     ip = ws.client.host if ws.client else "unknown"
     access_expiry = None
-    user_token = ws.cookies.get(AUTH_COOKIE)
-    user_id = auth_user_id(user_token)
+    user_id = ws_ticket_user_id(ws.query_params.get("ticket"), sheet_id) or auth_user_id(ws.cookies.get(AUTH_COOKIE))
     if user_id and await has_membership(user_id, sheet_id):
         access_expiry = time.time() + settings.auth_ttl_seconds
     if not ID_PATTERN.fullmatch(sheet_id) or not settings.origin_allowed(ws.headers.get("origin")) or access_expiry is None:
