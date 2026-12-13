@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import smtplib
+import requests
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -20,7 +21,7 @@ from .auth import AUTH_COOKIE, auth_user_id, make_auth_token, make_ws_ticket, ws
 from .collaboration import Hub, Peer, MAX_DOCUMENT
 from .config import settings
 from .database import Session, engine
-from .mailer import send_invitation
+from .mailer import EmailNotConfigured, send_invitation
 from .models import ImageAsset, Invitation, Membership, Sheet, User
 from .schemas import ClientActivity, ClientUpdate, CreateSheetInput, GoogleCredential, InvitationInput, PatchSheetInput
 from .security import limiter, require_origin, throttle
@@ -332,17 +333,15 @@ async def invite_to_sheet(sheet_id: str, payload: InvitationInput, request: Requ
             invited_by=user.id,
             expires_at=datetime.now(timezone.utc) + timedelta(days=7),
         ))
+    # If email cannot be delivered, keep the invitation and hand the owner the link to share
+    # themselves. It is single-use and only accepted by the invited Google account.
     try:
         await run_in_threadpool(send_invitation, payload.email, user.name, invite_url)
-    except RuntimeError as exc:
-        async with Session.begin() as db:
-            await db.delete(await db.get(Invitation, invitation_id))
-        raise HTTPException(503, str(exc)) from exc
-    except (OSError, smtplib.SMTPException) as exc:
-        async with Session.begin() as db:
-            await db.delete(await db.get(Invitation, invitation_id))
+    except EmailNotConfigured:
+        return {"sent": False, "invite_url": invite_url, "reason": "Email sending is not configured on the server."}
+    except (OSError, smtplib.SMTPException, requests.RequestException):
         log.exception("Invitation email delivery failed")
-        raise HTTPException(502, "Invitation email could not be sent") from exc
+        return {"sent": False, "invite_url": invite_url, "reason": "The invitation email could not be sent."}
     return {"sent": True}
 
 

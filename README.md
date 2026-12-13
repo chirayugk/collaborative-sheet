@@ -584,7 +584,8 @@ Signed-in users creating a sheet become its owner and see it in **Your sheets**.
 - `DATABASE_URL`: the Render PostgreSQL *internal* URL (`postgres://` is normalized automatically).
 - `SECRET_KEY`: at least 32 random characters.
 - `ALLOWED_ORIGINS`: your Vercel URL(s), comma separated. `https://collaborative-sheet*.vercel.app` previews are also accepted.
-- `COOKIE_SECURE=true`, `GOOGLE_CLIENT_ID`, `FRONTEND_URL` (your Vercel URL), optional `SMTP_*`.
+- `COOKIE_SECURE=true`, `GOOGLE_CLIENT_ID`, `FRONTEND_URL` (your Vercel URL).
+- Invitation email (optional): `RESEND_API_KEY` + `SMTP_FROM` (sent over HTTPS, works on Render's free tier, which blocks outbound SMTP ports), or `SMTP_HOST`, `SMTP_PORT` (587 STARTTLS or 465 SSL), `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`. Without either, inviting still works: the owner gets a copyable one-time link to send themselves.
 
 On start the container runs `python migrate.py` (Alembic with a 15 s `lock_timeout`; if another session blocks a schema change, it logs the blocker, terminates sessions stuck *idle in transaction*, and retries), then Uvicorn binds `$PORT`. A migration that still cannot get its lock fails the deploy quickly with the blocker in the log instead of hanging until Render's port-scan timeout.
 

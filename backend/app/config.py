@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     smtp_username: str | None = None
     smtp_password: str | None = None
     smtp_from: str | None = None
+    resend_api_key: str | None = None
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @field_validator("database_url", mode="before")
@@ -30,6 +31,10 @@ class Settings(BaseSettings):
         if value.startswith("postgresql://"):
             return "postgresql+psycopg://" + value[len("postgresql://"):]
         return value
+
+    @property
+    def email_from(self) -> str:
+        return self.smtp_from or "Collaborative Sheet <onboarding@resend.dev>"
 
     @property
     def origins(self) -> list[str]:
