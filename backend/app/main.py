@@ -1,4 +1,3 @@
-import asyncio
 import base64
 import hashlib
 import json
@@ -14,23 +13,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import Request as GoogleRequest
 from google.oauth2 import id_token
-from itsdangerous import BadSignature
 from pydantic import ValidationError
 from sqlalchemy import select, text
 from starlette.concurrency import run_in_threadpool
-from .auth import AUTH_COOKIE, auth_signer, auth_user_id, make_auth_token
+from .auth import AUTH_COOKIE, auth_user_id, make_auth_token
 from .collaboration import Hub, Peer, MAX_DOCUMENT
 from .config import settings
 from .database import Session, engine
 from .mailer import send_invitation
-from .models import Credential, ImageAsset, Invitation, Membership, Sheet, User
-from .schemas import ClientActivity, ClientUpdate, GoogleCredential, InvitationInput, PasswordInput
-from .security import authorized, check_password, cookie_name, hasher, limiter, require_origin, signer, throttle, token
+from .models import ImageAsset, Invitation, Membership, Sheet, User
+from .schemas import ClientActivity, ClientUpdate, CreateSheetInput, GoogleCredential, InvitationInput, PatchSheetInput
+from .security import limiter, require_origin, throttle
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger(__name__)
 hub = Hub()
-hash_slots = asyncio.Semaphore(4)
 ID_PATTERN = re.compile(r"^[a-f0-9]{32}$")
 MAX_IMAGE_SIZE = 2 * 1024 * 1024
 IMAGE_SIGNATURES = {
@@ -67,8 +64,8 @@ app.add_middleware(
 
 @app.middleware("http")
 async def request_limits(request: Request, call_next):
-    if request.method == "POST":
-        image_upload = request.url.path.startswith("/api/sheets/") and request.url.path.endswith("/images")
+    if request.method in ("POST", "PATCH"):
+        image_upload = request.method == "POST" and request.url.path.startswith("/api/sheets/") and request.url.path.endswith("/images")
         google_auth = request.url.path == "/api/auth/google"
         body_limit = MAX_IMAGE_SIZE if image_upload else 16384 if google_auth else 4096
         body = bytearray()
@@ -87,18 +84,6 @@ async def request_limits(request: Request, call_next):
 def valid_id(sheet_id: str):
     if not ID_PATTERN.fullmatch(sheet_id):
         raise HTTPException(404, "Sheet not found")
-
-
-def set_access(response: Response, sheet_id: str):
-    response.set_cookie(
-        cookie_name(sheet_id),
-        token(sheet_id),
-        max_age=settings.access_ttl_seconds,
-        httponly=True,
-        secure=settings.cookie_secure,
-        samesite="none" if settings.cookie_secure else "lax",
-        path=f"/api/sheets/{sheet_id}",
-    )
 
 
 def set_user_session(response: Response, user_id: str):
@@ -134,12 +119,13 @@ async def has_membership(user_id: str, sheet_id: str) -> bool:
         return membership is not None
 
 
-async def require_sheet_access(request: Request, sheet_id: str):
-    if authorized(request.cookies.get(cookie_name(sheet_id)), sheet_id):
-        return
+async def require_sheet_access(request: Request, sheet_id: str) -> User:
     user = await current_user(request)
-    if user is None or not await has_membership(user.id, sheet_id):
-        raise HTTPException(401, "Unlock this sheet first")
+    if user is None:
+        raise HTTPException(401, "Sign in with Google to access this sheet")
+    if not await has_membership(user.id, sheet_id):
+        raise HTTPException(403, "You are not a member of this sheet")
+    return user
 
 
 def verify_google_credential(credential: str) -> dict:
@@ -221,7 +207,7 @@ async def my_sheets(request: Request):
             .order_by(Sheet.created_at.desc())
         )).all()
     return {"sheets": [
-        {"id": sheet.id, "path": f"/sheet/{sheet.id}", "created_at": sheet.created_at.isoformat(), "role": role}
+        {"id": sheet.id, "path": f"/sheet/{sheet.id}", "title": sheet.title, "created_at": sheet.created_at.isoformat(), "role": role}
         for sheet, role in rows
     ]}
 
@@ -229,16 +215,13 @@ async def my_sheets(request: Request):
 @app.get("/api/sheets/{sheet_id}/permissions")
 async def sheet_permissions(sheet_id: str, request: Request):
     valid_id(sheet_id)
-    await require_sheet_access(request, sheet_id)
-    user = await current_user(request)
-    if user is None:
-        return {"can_invite": False, "is_member": False}
+    user = await require_sheet_access(request, sheet_id)
     async with Session() as db:
         sheet = await db.get(Sheet, sheet_id)
-        membership = await db.get(Membership, {"user_id": user.id, "sheet_id": sheet_id})
     return {
         "can_invite": sheet is not None and sheet.owner_id == user.id,
-        "is_member": membership is not None,
+        "is_member": True,
+        "title": sheet.title if sheet else None,
     }
 
 
@@ -281,38 +264,17 @@ async def get_image(sheet_id: str, image_id: str, request: Request):
 
 
 @app.post("/api/sheets", status_code=201)
-async def create_sheet(payload: PasswordInput, request: Request, response: Response):
+async def create_sheet(payload: CreateSheetInput, request: Request):
     require_origin(request)
     throttle(request, "create", 10)
-    async with hash_slots:
-        encoded = await run_in_threadpool(hasher.hash, payload.password)
+    user = await require_user(request)
     sheet_id = uuid4().hex
-    user = await current_user(request)
+    title = payload.title.strip() or "Untitled sheet"
     async with Session.begin() as db:
-        db.add(Sheet(id=sheet_id, owner_id=user.id if user else None))
+        db.add(Sheet(id=sheet_id, owner_id=user.id, title=title))
         await db.flush()
-        db.add(Credential(sheet_id=sheet_id, password_hash=encoded))
-        if user:
-            db.add(Membership(sheet_id=sheet_id, user_id=user.id, role="owner"))
-    set_access(response, sheet_id)
-    return {"id": sheet_id, "path": f"/sheet/{sheet_id}"}
-
-
-@app.post("/api/sheets/{sheet_id}/access")
-async def access(sheet_id: str, payload: PasswordInput, request: Request, response: Response):
-    valid_id(sheet_id)
-    require_origin(request)
-    throttle(request, "access", 20)
-    async with Session() as db:
-        credential = await db.get(Credential, sheet_id)
-    if not credential:
-        raise HTTPException(401, "Invalid sheet or password")
-    async with hash_slots:
-        ok = await run_in_threadpool(check_password, credential.password_hash, payload.password)
-    if not ok:
-        raise HTTPException(401, "Invalid sheet or password")
-    set_access(response, sheet_id)
-    return {"ok": True}
+        db.add(Membership(sheet_id=sheet_id, user_id=user.id, role="owner"))
+    return {"id": sheet_id, "path": f"/sheet/{sheet_id}", "title": title}
 
 
 @app.get("/api/sheets/{sheet_id}/session")
@@ -322,25 +284,19 @@ async def session(sheet_id: str, request: Request):
     return {"ok": True}
 
 
-@app.post("/api/sheets/{sheet_id}/join")
-async def join_sheet(sheet_id: str, request: Request):
+@app.patch("/api/sheets/{sheet_id}")
+async def patch_sheet(sheet_id: str, payload: PatchSheetInput, request: Request):
     valid_id(sheet_id)
     require_origin(request)
-    throttle(request, "join", 30)
     user = await require_user(request)
-    if not authorized(request.cookies.get(cookie_name(sheet_id)), sheet_id):
-        raise HTTPException(401, "Unlock this sheet with its password before joining")
     async with Session.begin() as db:
         sheet = await db.get(Sheet, sheet_id)
         if sheet is None:
             raise HTTPException(404, "Sheet not found")
-        membership = await db.get(Membership, {"user_id": user.id, "sheet_id": sheet_id})
-        if membership is None:
-            role = "owner" if sheet.owner_id is None else "editor"
-            if sheet.owner_id is None:
-                sheet.owner_id = user.id
-            db.add(Membership(sheet_id=sheet_id, user_id=user.id, role=role))
-    return {"ok": True}
+        if sheet.owner_id != user.id:
+            raise HTTPException(403, "Only the sheet owner can rename it")
+        sheet.title = payload.title.strip() or "Untitled sheet"
+    return {"ok": True, "title": sheet.title}
 
 
 @app.post("/api/sheets/{sheet_id}/invitations", status_code=201)
@@ -413,25 +369,12 @@ async def accept_invitation(invite_token: str, request: Request):
 
 @app.websocket("/api/sheets/{sheet_id}/ws")
 async def websocket_endpoint(ws: WebSocket, sheet_id: str):
-    value = ws.cookies.get(cookie_name(sheet_id))
     ip = ws.client.host if ws.client else "unknown"
     access_expiry = None
-    if authorized(value, sheet_id):
-        try:
-            _, timestamp = signer.loads(value, max_age=settings.access_ttl_seconds, return_timestamp=True)
-            access_expiry = timestamp.timestamp() + settings.access_ttl_seconds
-        except BadSignature:
-            pass
-    else:
-        user_token = ws.cookies.get(AUTH_COOKIE)
-        user_id = auth_user_id(user_token)
-        if user_id:
-            try:
-                _, timestamp = auth_signer.loads(user_token, max_age=settings.auth_ttl_seconds, return_timestamp=True)
-                if await has_membership(user_id, sheet_id):
-                    access_expiry = timestamp.timestamp() + settings.auth_ttl_seconds
-            except BadSignature:
-                pass
+    user_token = ws.cookies.get(AUTH_COOKIE)
+    user_id = auth_user_id(user_token)
+    if user_id and await has_membership(user_id, sheet_id):
+        access_expiry = time.time() + settings.auth_ttl_seconds
     if not ID_PATTERN.fullmatch(sheet_id) or not settings.origin_allowed(ws.headers.get("origin")) or access_expiry is None:
         await ws.close(code=1008)
         return

@@ -8,6 +8,16 @@ class PasswordInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class CreateSheetInput(BaseModel):
+    title: str = Field(default="Untitled sheet", min_length=1, max_length=200)
+    model_config = ConfigDict(extra="forbid")
+
+
+class PatchSheetInput(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    model_config = ConfigDict(extra="forbid")
+
+
 class GoogleCredential(BaseModel):
     credential: str = Field(min_length=20, max_length=8192)
     model_config = ConfigDict(extra="forbid")

@@ -10,18 +10,6 @@ export const API = configuredApiUrl === '/'
   ? ''
   : configuredApiUrl.replace(/\/+$/, '');
 
-export async function request(path: string, password?: string) {
-  const response = await fetch(`${API}${path}`, {
-    method: password === undefined ? 'GET' : 'POST',
-    credentials: 'include',
-    headers: password === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: password === undefined ? undefined : JSON.stringify({ password }),
-    cache: 'no-store'
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : `Request failed (${response.status})`);
-  return result;
-}
 
 export async function requestJson<T = Record<string, unknown>>(path: string, method = 'GET', data?: unknown): Promise<T> {
   const response = await fetch(`${API}${path}`, {
