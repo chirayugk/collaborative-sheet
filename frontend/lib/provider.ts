@@ -4,11 +4,14 @@ import { API, WS_API } from './api';
 export type Connection = {
   status: string;
   peers: string[];
+  users: PeerUser[];
   activities: Activity[];
   you: string;
   saved: boolean;
   error: string;
 };
+
+export type PeerUser = { id: string; user_id: string; name: string; picture: string | null };
 
 export type Activity = {
   id: string;
@@ -27,6 +30,13 @@ function encode(bytes: Uint8Array): string {
 }
 function decode(value: string): Uint8Array {
   return Uint8Array.from(atob(value), c => c.charCodeAt(0));
+}
+
+function isPeerUser(value: unknown): value is PeerUser {
+  if (!value || typeof value !== 'object') return false;
+  const user = value as Partial<PeerUser>;
+  return typeof user.id === 'string' && typeof user.user_id === 'string' && typeof user.name === 'string' &&
+    (user.picture === null || typeof user.picture === 'string');
 }
 
 function isActivity(value: unknown): value is Activity {
@@ -56,7 +66,7 @@ export class SheetProvider {
   private activityTimer?: ReturnType<typeof setTimeout>;
   private lastActivityAt = 0;
   private pendingActivity?: ActivityUpdate;
-  private state: Connection = { status: 'Connecting', peers: [], activities: [], you: '', saved: false, error: '' };
+  private state: Connection = { status: 'Connecting', peers: [], users: [], activities: [], you: '', saved: false, error: '' };
 
   constructor(private id: string, private doc: Y.Doc, private report: (state: Connection) => void, private expired: () => void) {
     doc.on('update', this.onUpdate);
@@ -161,6 +171,8 @@ export class SheetProvider {
             this.inflight.delete(message.seq);
           } else if (message.type === 'presence') {
             if (Array.isArray(message.peers) && message.peers.every((peer: unknown) => typeof peer === 'string')) this.state.peers = message.peers;
+            // Sent only when someone joins or leaves; cursor messages omit it.
+            if (Array.isArray(message.users)) this.state.users = message.users.filter(isPeerUser);
             if (Array.isArray(message.activities)) this.state.activities = message.activities.filter(isActivity);
           } else if (message.type === 'error') {
             this.state.error = message.message;
@@ -179,6 +191,7 @@ export class SheetProvider {
         this.inflight.clear();
         this.acknowledged = -1;
         this.state.peers = [];
+        this.state.users = [];
         this.state.activities = [];
         this.state.status = 'Offline — edits remain on this device';
         this.emit();

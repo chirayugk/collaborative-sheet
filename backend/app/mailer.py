@@ -12,12 +12,21 @@ class EmailNotConfigured(RuntimeError):
     pass
 
 
-def email_configured() -> bool:
-    return bool(
-        (settings.brevo_api_key and settings.smtp_from)
-        or settings.resend_api_key
-        or (settings.smtp_host and settings.smtp_from)
-    )
+class EmailRejected(RuntimeError):
+    def __init__(self, provider: str, status: int, detail: str):
+        super().__init__(f"{provider} rejected the email (error {status})")
+        self.detail = detail
+
+
+def configuration_problem() -> str | None:
+    """What is missing before email can be sent, naming variables but never their values."""
+    if settings.resend_api_key:
+        return None
+    if settings.brevo_api_key or settings.smtp_host:
+        if settings.smtp_from and "@" in parseaddr(settings.smtp_from)[1]:
+            return None
+        return "SMTP_FROM is missing or is not a valid sender address."
+    return "BREVO_API_KEY is not set."
 
 
 def _content(email: str, inviter: str, url: str, title: str) -> tuple[str, str, str]:
@@ -45,7 +54,7 @@ def _post(provider: str, url: str, headers: dict, payload: dict) -> None:
     # HTTPS APIs work on hosts (such as Render's free tier) that block outbound SMTP ports.
     response = requests.post(url, headers=headers, json=payload, timeout=15)
     if response.status_code >= 300:
-        raise OSError(f"{provider} rejected the email ({response.status_code}): {response.text[:200]}")
+        raise EmailRejected(provider, response.status_code, response.text[:300])
 
 
 def _send_brevo(email: str, subject: str, text: str, html: str) -> None:
@@ -85,8 +94,9 @@ def _send_smtp(email: str, subject: str, text: str, html: str) -> None:
 
 
 def send_invitation(email: str, inviter: str, url: str, title: str) -> None:
-    if not email_configured():
-        raise EmailNotConfigured("Email sending is not configured")
+    problem = configuration_problem()
+    if problem:
+        raise EmailNotConfigured(problem)
     content = _content(email, inviter, url, title)
     if settings.brevo_api_key and settings.smtp_from:
         _send_brevo(email, *content)

@@ -25,6 +25,7 @@ def encode(data: bytes) -> str:
 class Peer:
     ws: WebSocket
     expires_at: float
+    user: dict = field(default_factory=dict)  # public profile: user_id, name, picture
     id: str = field(default_factory=lambda: uuid4().hex[:8])
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     alive: bool = True
@@ -66,13 +67,17 @@ class Room:
     async def broadcast(self, message: dict):
         await asyncio.gather(*(peer.send(message) for peer in list(self.peers)))
 
-    async def presence(self):
+    async def presence(self, roster: bool = False):
+        """Broadcast cursors; include names and avatars only when the set of peers changes."""
         active = [peer for peer in self.peers if peer.alive]
-        await self.broadcast({
+        message = {
             "type": "presence",
             "peers": sorted(peer.id for peer in active),
             "activities": [{"id": peer.id, **peer.activity} for peer in active if peer.activity],
-        })
+        }
+        if roster:
+            message["users"] = [{"id": peer.id, **peer.user} for peer in active if peer.user]
+        await self.broadcast(message)
 
 
 class Hub:
@@ -124,14 +129,14 @@ class Hub:
                 room.peers.add(peer)
                 room.touched = time.monotonic()
                 await peer.send({"type": "sync", "update": encode(room.doc.get_update()), "vector": encode(room.doc.get_state()), "you": peer.id, "features": ["activity"]})
-                await room.presence()
+                await room.presence(roster=True)
             return room
 
     async def leave(self, room: Room, peer: Peer):
         async with room.lock:
             room.peers.discard(peer)
             room.touched = time.monotonic()
-            await room.presence()
+            await room.presence(roster=True)
 
     async def enqueue(self, room: Room, peer: Peer, seq: int, data: bytes):
         async with room.lock:

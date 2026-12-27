@@ -6,12 +6,13 @@ import ShareSheet from './ShareSheet';
 import { SheetProvider, type ActivityUpdate, type Connection } from '../lib/provider';
 import { requestJson } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import Board from './Board';
+import Board, { type RemoteActivity } from './Board';
+import PeerAvatar, { peerColor } from './PeerAvatar';
 
 export default function Workspace({ id, expired, initialNotice = '' }: { id: string; expired: () => void; initialNotice?: string }) {
   const [doc, setDoc] = useState<Y.Doc | null>(null);
   const providerRef = useRef<SheetProvider | null>(null);
-  const [connection, setConnection] = useState<Connection>({ status: 'Loading local copy', peers: [], activities: [], you: '', saved: false, error: '' });
+  const [connection, setConnection] = useState<Connection>({ status: 'Loading local copy', peers: [], users: [], activities: [], you: '', saved: false, error: '' });
   const [notice, setNotice] = useState(initialNotice);
   const [canInvite, setCanInvite] = useState(false);
   const [isMember, setIsMember] = useState(false);
@@ -71,17 +72,38 @@ export default function Workspace({ id, expired, initialNotice = '' }: { id: str
     return () => window.removeEventListener('beforeunload', handler);
   }, [connection.saved]);
 
+  // One entry per person, even when they have the sheet open in several tabs.
+  const people: { key: string; name: string; picture: string | null; isYou: boolean; connections: string[] }[] = [];
+  for (const peer of connection.peers) {
+    const profile = connection.users.find(item => item.id === peer);
+    const isYou = peer === connection.you || (!!user && profile?.user_id === user.id);
+    const key = isYou && user ? user.id : profile?.user_id ?? peer;
+    const existing = people.find(person => person.key === key);
+    if (existing) { existing.connections.push(peer); continue; }
+    people.push({
+      key,
+      name: (isYou && user?.name) || profile?.name || 'Collaborator',
+      picture: isYou && user ? user.picture : profile?.picture ?? null,
+      isYou,
+      connections: [peer]
+    });
+  }
+  const remoteActivities: RemoteActivity[] = connection.activities.flatMap(activity => {
+    const person = people.find(item => item.connections.includes(activity.id));
+    return person && !person.isYou ? [{ ...activity, name: person.name, color: peerColor(person.key) }] : [];
+  });
+
   const header = <header className="workspace-header">
     <a href="/">Sheets</a>
     <strong>Shared sheet</strong>
     <span role="status" data-testid="connection">{connection.status} · {connection.saved ? 'Saved to server' : 'Not yet saved to server'}</span>
-    <span>{connection.peers.length} connected</span>
+    <span>{people.length} connected</span>
     {connection.status === 'Connected' && <span className="live-tag" aria-label="Live collaboration status">LIVE</span>}
-    <div className="peers">{connection.peers.map(peer => {
-      const activity = connection.activities.find(item => item.id === peer);
+    <div className="peers">{people.map(person => {
+      const activity = connection.activities.find(item => person.connections.includes(item.id));
       const action = activity?.action === 'editing' ? 'Editing' : activity?.action === 'moving' ? 'Moving' : 'Viewing';
       const label = activity ? `${action} ${activity.label.toLowerCase()}` : 'Connected';
-      return <span key={peer} title={`${peer === connection.you ? 'You' : 'Collaborator'} ${peer} · ${label}`} style={{ background: `hsl(${parseInt(peer.slice(0, 4), 16) % 360} 65% 40%)` }}>{peer.slice(0, 2)}</span>;
+      return <PeerAvatar key={person.key} name={person.name} picture={person.picture} color={peerColor(person.key)} title={`${person.name}${person.isYou ? ' (you)' : ''} · ${label}`} />;
     })}</div>
     {user && !isMember && <button disabled={joining} onClick={async () => {
       setJoining(true);
@@ -101,6 +123,6 @@ export default function Workspace({ id, expired, initialNotice = '' }: { id: str
 
   return <main className="workspace">
     {(notice || connection.error) && <p className="notice" role="alert">{connection.error || notice}</p>}
-    {doc ? <Board doc={doc} sheetId={id} header={header} activities={connection.activities.filter(activity => activity.id !== connection.you)} onActivity={(activity: ActivityUpdate) => providerRef.current?.sendActivity(activity)} /> : <><div className="sheet-controls">{header}</div><p>Loading your local document…</p></>}
+    {doc ? <Board doc={doc} sheetId={id} header={header} activities={remoteActivities} onActivity={(activity: ActivityUpdate) => providerRef.current?.sendActivity(activity)} /> : <><div className="sheet-controls">{header}</div><p>Loading your local document…</p></>}
   </main>;
 }

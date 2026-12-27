@@ -21,7 +21,7 @@ from .auth import AUTH_COOKIE, auth_user_id, make_auth_token, make_ws_ticket, ws
 from .collaboration import Hub, Peer, MAX_DOCUMENT
 from .config import settings
 from .database import Session, engine
-from .mailer import EmailNotConfigured, send_invitation
+from .mailer import EmailNotConfigured, EmailRejected, configuration_problem, send_invitation
 from .models import ImageAsset, Invitation, Membership, Sheet, User
 from .schemas import ClientActivity, ClientUpdate, CreateSheetInput, GoogleCredential, InvitationInput, PatchSheetInput
 from .security import limiter, require_origin, throttle
@@ -43,6 +43,9 @@ IMAGE_SIGNATURES = {
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    problem = configuration_problem()
+    if problem:
+        log.warning("Invitation emails are disabled: %s", problem)
     try:
         await hub.start()
         yield
@@ -338,8 +341,13 @@ async def invite_to_sheet(sheet_id: str, payload: InvitationInput, request: Requ
     # themselves. It is single-use and only accepted by the invited Google account.
     try:
         await run_in_threadpool(send_invitation, payload.email, user.name, invite_url, title)
-    except EmailNotConfigured:
-        return {"sent": False, "invite_url": invite_url, "reason": "Email sending is not configured on the server."}
+    except EmailNotConfigured as exc:
+        log.warning("Invitation email not sent: %s", exc)
+        return {"sent": False, "invite_url": invite_url, "reason": f"Email sending is not configured on the server: {exc}"}
+    except EmailRejected as exc:
+        # The provider's own message can contain server details, so it only goes to the log.
+        log.error("%s: %s", exc, exc.detail)
+        return {"sent": False, "invite_url": invite_url, "reason": f"{exc}. See the server log for details."}
     except (OSError, smtplib.SMTPException, requests.RequestException):
         log.exception("Invitation email delivery failed")
         return {"sent": False, "invite_url": invite_url, "reason": "The invitation email could not be sent."}
@@ -392,7 +400,10 @@ async def websocket_endpoint(ws: WebSocket, sheet_id: str):
         await ws.close(code=1013)
         return
     await ws.accept()
-    peer = Peer(ws, access_expiry)
+    async with Session() as db:
+        account = await db.get(User, user_id)
+    profile = {"user_id": account.id, "name": account.name, "picture": account.picture} if account else {}
+    peer = Peer(ws, access_expiry, profile)
     room = None
     try:
         room = await hub.join(sheet_id, peer)

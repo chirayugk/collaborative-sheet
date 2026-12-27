@@ -4,7 +4,7 @@ import type { CSSProperties } from 'react';
 import * as Y from 'yjs';
 import { LOCAL } from '../lib/document';
 
-export default function TextEditor({ text, color, style, onTextChange }: { text: Y.Text; color: string; style: CSSProperties; onTextChange: (value: string) => void }) {
+export default function TextEditor({ text, color, style, onTextChange }: { text: Y.Text; color: string; style: CSSProperties; onTextChange: (value: string, typed: boolean) => void }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const editing = useRef(false);
   const anchors = useRef<[Y.RelativePosition, Y.RelativePosition] | null>(null);
@@ -27,7 +27,7 @@ export default function TextEditor({ text, color, style, onTextChange }: { text:
       if (editing.current) return;
       const selection = anchors.current;
       el.value = text.toString();
-      onTextChangeRef.current(el.value);
+      onTextChangeRef.current(el.value, false);
       if (document.activeElement === el && selection && text.doc) {
         const start = Y.createAbsolutePositionFromRelativePosition(selection[0], text.doc);
         const end = Y.createAbsolutePositionFromRelativePosition(selection[1], text.doc);
@@ -50,7 +50,7 @@ export default function TextEditor({ text, color, style, onTextChange }: { text:
         if (endNew > start) text.insert(start, newValue.slice(start, endNew));
       }, LOCAL);
       editing.current = false;
-      onTextChangeRef.current(newValue);
+      onTextChangeRef.current(newValue, true);
       remember();
     }} />;
 }
