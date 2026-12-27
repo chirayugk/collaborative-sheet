@@ -38,8 +38,20 @@ def test_brevo_email_has_join_button_and_escapes_input(monkeypatch):
 def test_provider_rejection_raises(monkeypatch):
     monkeypatch.setattr(settings, "resend_api_key", "key")
     monkeypatch.setattr(mailer.requests, "post", lambda url, **kw: SimpleNamespace(status_code=403, text="denied"))
-    with pytest.raises(OSError):
+    with pytest.raises(mailer.EmailRejected, match="error 403"):
         mailer.send_invitation("a@example.test", "Owner", URL, "Plan")
+
+
+def test_missing_sender_is_named(monkeypatch):
+    monkeypatch.setattr(settings, "brevo_api_key", "key")
+    with pytest.raises(mailer.EmailNotConfigured, match="SMTP_FROM"):
+        mailer.send_invitation("a@example.test", "Owner", URL, "Plan")
+
+
+def test_pasted_values_are_cleaned():
+    cleaned = type(settings)(brevo_api_key=' "xkeysib-1"\n', smtp_from="'Sheets <a@example.test>'")
+    assert cleaned.brevo_api_key == "xkeysib-1"
+    assert cleaned.smtp_from == "Sheets <a@example.test>"
 
 
 def test_smtp_sends_text_and_html(monkeypatch):

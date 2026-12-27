@@ -7,6 +7,7 @@ import { API, uploadImageAsset } from '../lib/api';
 import { addElement, addImageElement, bounds, entries, frame, points, LOCAL, type Elements, type ElementMap, type Frame, type Kind, type Point } from '../lib/document';
 import type { Activity, ActivityUpdate } from '../lib/provider';
 
+export type RemoteActivity = Activity & { name: string; color: string };
 type Tool = 'select' | 'eraser' | Exclude<Kind, 'image'>;
 type Gesture = { id: string; mode: 'move' | 'resize' | 'rotate' | 'create' | 'pen'; start: Point; initial: Frame; box: Frame; startAngle?: number; initialRotation?: number };
 const tools: [Tool, string][] = [['select', 'Select'], ['text', 'Text'], ['pen', 'Pen'], ['eraser', 'Eraser'], ['rect', 'Rectangle'], ['ellipse', 'Circle'], ['line', 'Line']];
@@ -16,6 +17,7 @@ const MAX_IMAGE_SIZE = 2 * 1024 * 1024;
 const MAX_IMAGE_PIXELS = 40_000_000;
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/bmp'];
 const ROTATION_HANDLE_OFFSET = 24;
+const TYPING_IDLE_MS = 2500;
 
 function rotation(element: ElementMap): number {
   const value = element.get('rotation');
@@ -42,7 +44,7 @@ function textFrameFor(value: string, current: Frame, context: CanvasRenderingCon
   return { ...current, w: width, h: Math.min(Math.max(canvasHeight - current.y, 40), Math.max(60, rows * 28 + 12)) };
 }
 
-export default function Board({ doc, sheetId, header, activities, onActivity }: { doc: Y.Doc; sheetId: string; header: ReactNode; activities: Activity[]; onActivity: (activity: ActivityUpdate) => void }) {
+export default function Board({ doc, sheetId, header, activities, onActivity }: { doc: Y.Doc; sheetId: string; header: ReactNode; activities: RemoteActivity[]; onActivity: (activity: ActivityUpdate) => void }) {
   const elements = doc.getMap<ElementMap>('elements') as Elements;
   const canvas = useRef<HTMLCanvasElement>(null);
   const imageCache = useRef(new Map<string, HTMLImageElement>());
@@ -62,6 +64,9 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
   const canvasHeightRef = useRef(HEIGHT);
   const lastPointer = useRef<Point>({ x: WIDTH / 2, y: HEIGHT / 2 });
   const activityTarget = useRef<string | null>(null);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => stopTyping(), []);
 
   useEffect(() => {
     const manager = new Y.UndoManager(elements, { trackedOrigins: new Set([LOCAL]), captureTimeout: 300 });
@@ -227,6 +232,18 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
     const label: ActivityUpdate['label'] = kind === 'text' ? 'Text box' : kind === 'image' ? 'Image' : kind === 'pen' ? 'Drawing' : kind ? 'Shape' : 'Canvas';
     onActivity({ x: p.x, y: Math.min(p.y, HEIGHT), selected: id, label, action });
   }
+  function stopTyping() {
+    if (typingTimer.current) clearTimeout(typingTimer.current);
+    typingTimer.current = null;
+  }
+  function reportTyping(id: string | null) {
+    stopTyping();
+    reportActivity(lastPointer.current, id, 'editing');
+    typingTimer.current = setTimeout(() => {
+      typingTimer.current = null;
+      reportActivity(lastPointer.current, id, 'viewing');
+    }, TYPING_IDLE_MS);
+  }
   function erase(p: Point) {
     const id = hit(p);
     if (id) doc.transact(() => elements.delete(id), LOCAL);
@@ -240,6 +257,7 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
   function deleteSelected() {
     if (selected) doc.transact(() => elements.delete(selected), LOCAL);
     setSelected(null);
+    stopTyping();
     reportActivity(lastPointer.current, null, 'viewing');
   }
   function clearCanvas() {
@@ -325,6 +343,7 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
     pointer.current = event.pointerId;
     event.currentTarget.setPointerCapture(event.pointerId);
     undo.current?.stopCapturing();
+    stopTyping();
     const p = position(event);
     lastPointer.current = p;
     if (tool === 'eraser') { erase(p); return; }
@@ -366,7 +385,8 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
     const id = addElement(doc, elements, tool, p, color);
     setSelected(id);
     lastPointer.current = p;
-    reportActivity(p, id, tool === 'text' ? 'editing' : 'moving');
+    if (tool === 'text') reportTyping(id);
+    else reportActivity(p, id, 'moving');
     const element = elements.get(id)!;
     if (tool === 'text') { setTool('select'); return; }
     gesture.current = { id, mode: tool === 'pen' ? 'pen' : 'create', start: p, initial: frame(element), box: bounds(element) };
@@ -375,7 +395,8 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
     if (pointer.current !== event.pointerId) {
       const p = position(event);
       lastPointer.current = p;
-      reportActivity(p, hit(p), 'viewing');
+      // Nudging the mouse mid-sentence must not hide the typing label.
+      if (!typingTimer.current) reportActivity(p, hit(p), 'viewing');
       return;
     }
     const p = position(event);
@@ -421,7 +442,7 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
     move(event);
     gesture.current = null;
     pointer.current = null;
-    reportActivity(lastPointer.current, activityTarget.current, 'viewing');
+    if (!typingTimer.current) reportActivity(lastPointer.current, activityTarget.current, 'viewing');
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     undo.current?.stopCapturing();
   }
@@ -462,7 +483,7 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
   const textFrame = active instanceof Y.Map && text instanceof Y.Text ? frame(active) : null;
   const suppliedTextColor = active instanceof Y.Map ? active.get('color') : undefined;
   const textColor = typeof suppliedTextColor === 'string' && /^#[0-9a-f]{6}$/i.test(suppliedTextColor) ? suppliedTextColor : '#18243a';
-  function resizeText(value: string) {
+  function resizeText(value: string, typed: boolean) {
     if (!(active instanceof Y.Map) || !(text instanceof Y.Text) || active.get('text') !== text) return;
     const context = canvas.current?.getContext('2d');
     if (!context) return;
@@ -471,7 +492,8 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
     if (Math.abs(current.w - next.w) > 1 || Math.abs(current.h - next.h) > 1) {
       doc.transact(() => active.set('frame', next), LOCAL);
     }
-    reportActivity(lastPointer.current, selected, 'editing');
+    // Text arriving from someone else also resizes the box, but is not our typing.
+    if (typed) reportTyping(selected);
   }
 
   return <>
@@ -533,10 +555,17 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
           height: `${Math.max(1, textFrame.h - 16) / canvasHeight * 100}%`
         }} />}
         {activities.map(activity => {
-          const action = activity.action === 'editing' ? 'Editing' : activity.action === 'moving' ? 'Moving' : 'Viewing';
-          return <div key={activity.id} className="remote-activity" style={{ left: `${activity.x / WIDTH * 100}%`, top: `${activity.y / canvasHeight * 100}%` }} title={`Collaborator ${activity.id} · ${action.toLowerCase()} ${activity.label.toLowerCase()}`}>
-            <span className="remote-cursor" />
-            <span className="remote-activity-tag">{activity.id.slice(0, 4)} · {action} {activity.label.toLowerCase()}</span>
+          const target = activity.action === 'editing' && activity.selected ? elements.get(activity.selected) : undefined;
+          const box = target instanceof Y.Map ? bounds(target) : null;
+          const action = activity.action === 'editing' ? 'editing' : activity.action === 'moving' ? 'moving' : 'viewing';
+          const title = `${activity.name} · ${action} ${activity.label.toLowerCase()}`;
+          // While someone types, pin their label to the text box instead of their mouse position.
+          if (box) return <div key={activity.id} className="remote-typing" title={title} style={{ borderColor: activity.color, left: `${box.x / WIDTH * 100}%`, top: `${box.y / canvasHeight * 100}%`, width: `${box.w / WIDTH * 100}%`, height: `${box.h / canvasHeight * 100}%` }}>
+            <span className={`remote-activity-tag${box.y < 30 ? ' below' : ''}`} style={{ background: activity.color }}>{activity.name} is typing…</span>
+          </div>;
+          return <div key={activity.id} className="remote-activity" style={{ left: `${activity.x / WIDTH * 100}%`, top: `${activity.y / canvasHeight * 100}%` }} title={title}>
+            <span className="remote-cursor" style={{ background: activity.color }} />
+            <span className="remote-activity-tag" style={{ background: activity.color }}>{activity.name}</span>
           </div>;
         })}
       </div>

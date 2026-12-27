@@ -26,6 +26,17 @@ class Settings(BaseSettings):
     brevo_api_key: str | None = None
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    @field_validator("brevo_api_key", "resend_api_key", "smtp_from", "frontend_url", mode="before")
+    @classmethod
+    def clean_pasted_value(cls, value):
+        # Values pasted into a hosting dashboard often carry stray spaces, newlines or quotes.
+        if not isinstance(value, str):
+            return value
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1].strip()
+        return value
+
     @field_validator("database_url", mode="before")
     @classmethod
     def normalize_database_url(cls, value: str) -> str:

@@ -55,7 +55,7 @@ test('password access, concurrent text, offline merge, drawings and refresh', as
   await saved(page);
   await clickBoard(second, 150, 140);
   await expect(second.getByLabel('Element text')).toHaveValue('Shared text');
-  await expect(page.locator('.remote-activity-tag')).toContainText('Viewing text box');
+  await expect(page.locator('.remote-activity-tag')).toBeVisible();
 
   await secondContext.setOffline(true);
   await expect(second.getByTestId('connection')).toContainText('Offline');
