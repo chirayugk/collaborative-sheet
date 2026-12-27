@@ -158,7 +158,7 @@ def test_google_accounts_and_email_invitations(client, monkeypatch):
     }
     monkeypatch.setattr(main, "verify_google_credential", lambda credential: owner_claims if credential == "o" * 30 else invitee_claims)
     sent = []
-    monkeypatch.setattr(main, "send_invitation", lambda email, inviter, url: sent.append((email, inviter, url)))
+    monkeypatch.setattr(main, "send_invitation", lambda email, inviter, url, title: sent.append((email, inviter, url, title)))
     headers = {"Origin": ORIGIN}
     client.cookies.clear()
     user_ids = []
@@ -194,7 +194,9 @@ def test_google_accounts_and_email_invitations(client, monkeypatch):
         accepted = client.post(f"/api/invitations/{invite_token}/accept", headers=headers)
         assert accepted.status_code == 200
         assert accepted.json()["path"] == f"/sheet/{sheet_id}"
-        assert client.post(f"/api/invitations/{invite_token}/accept", headers=headers).status_code == 404
+        reopened = client.post(f"/api/invitations/{invite_token}/accept", headers=headers)
+        assert reopened.status_code == 200
+        assert reopened.json()["path"] == f"/sheet/{sheet_id}"
         assert client.get("/api/sheets/mine").json()["sheets"][0]["id"] == sheet_id
         assert client.get(f"/api/sheets/{sheet_id}/session").status_code == 200
     finally:

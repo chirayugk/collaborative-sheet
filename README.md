@@ -575,7 +575,7 @@ To enable invitations, set `SMTP_HOST`, `SMTP_PORT` (normally `587`), `SMTP_USER
 
 For a separately hosted frontend such as Vercel, configure `NEXT_PUBLIC_GOOGLE_CLIENT_ID` in the frontend project and redeploy; configure `GOOGLE_CLIENT_ID`, `FRONTEND_URL`, and SMTP variables in the backend environment. Set `ALLOWED_ORIGINS` to the exact frontend origin and enable Secure cookies over HTTPS.
 
-Signed-in users creating a sheet become its owner and see it in **Your sheets**. A signed-in user unlocking an existing password-protected sheet can add it to their dashboard; for legacy ownerless sheets, the first account to join becomes owner. Owners can send email invitations. Invitees must sign in with the invited email address and accept within seven days; the raw one-time token is only in the email URL, while the database stores its SHA-256 hash. Invitations do not disclose the sheet password. Existing password links and guest access continue to work.
+Signed-in users creating a sheet become its owner and see it in **Your sheets**. A signed-in user unlocking an existing password-protected sheet can add it to their dashboard; for legacy ownerless sheets, the first account to join becomes owner. Owners can send email invitations. The email has a **Join sheet** button; invitees must sign in with the invited Google account within seven days and are then taken straight to the sheet; the raw one-time token is only in the email URL, while the database stores its SHA-256 hash. Invitations do not disclose the sheet password. Existing password links and guest access continue to work.
 
 ## Hosting: Render (backend) + Vercel (frontend)
 
@@ -585,7 +585,7 @@ Signed-in users creating a sheet become its owner and see it in **Your sheets**.
 - `SECRET_KEY`: at least 32 random characters.
 - `ALLOWED_ORIGINS`: your Vercel URL(s), comma separated. `https://collaborative-sheet*.vercel.app` previews are also accepted.
 - `COOKIE_SECURE=true`, `GOOGLE_CLIENT_ID`, `FRONTEND_URL` (your Vercel URL).
-- Invitation email (optional): `RESEND_API_KEY` + `SMTP_FROM` (sent over HTTPS, works on Render's free tier, which blocks outbound SMTP ports), or `SMTP_HOST`, `SMTP_PORT` (587 STARTTLS or 465 SSL), `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`. Without either, inviting still works: the owner gets a copyable one-time link to send themselves.
+- Invitation email: `BREVO_API_KEY` + `SMTP_FROM` (a sender address verified in Brevo; no domain of your own needed), or `RESEND_API_KEY` + `SMTP_FROM` (needs a domain verified in Resend; the default `onboarding@resend.dev` only delivers to your own address). Both send over HTTPS, so they work on Render's free tier, which blocks outbound SMTP ports. Elsewhere you can use `SMTP_HOST`, `SMTP_PORT` (587 STARTTLS or 465 SSL), `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`. Without any of these, inviting still works: the owner gets a copyable one-time link to send themselves.
 
 On start the container runs `python migrate.py` (Alembic with a 15 s `lock_timeout`; if another session blocks a schema change, it logs the blocker, terminates sessions stuck *idle in transaction*, and retries), then Uvicorn binds `$PORT`. A migration that still cannot get its lock fails the deploy quickly with the blocker in the log instead of hanging until Render's port-scan timeout.
 
