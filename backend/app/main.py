@@ -320,10 +320,11 @@ async def invite_to_sheet(sheet_id: str, payload: InvitationInput, request: Requ
             raise HTTPException(403, "Only the sheet owner can invite collaborators")
         if payload.email == user.email:
             raise HTTPException(400, "You are already a member of this sheet")
+        title = sheet.title
 
     invitation_id = uuid4().hex
     raw_token = uuid4().hex
-    invite_url = f"{settings.frontend_url.rstrip('/')}/invite/{raw_token}"
+    invite_url = f"{settings.public_url(request.headers.get('origin'))}/invite/{raw_token}"
     async with Session.begin() as db:
         db.add(Invitation(
             id=invitation_id,
@@ -336,7 +337,7 @@ async def invite_to_sheet(sheet_id: str, payload: InvitationInput, request: Requ
     # If email cannot be delivered, keep the invitation and hand the owner the link to share
     # themselves. It is single-use and only accepted by the invited Google account.
     try:
-        await run_in_threadpool(send_invitation, payload.email, user.name, invite_url)
+        await run_in_threadpool(send_invitation, payload.email, user.name, invite_url, title)
     except EmailNotConfigured:
         return {"sent": False, "invite_url": invite_url, "reason": "Email sending is not configured on the server."}
     except (OSError, smtplib.SMTPException, requests.RequestException):
@@ -356,7 +357,12 @@ async def accept_invitation(invite_token: str, request: Request):
     now = datetime.now(timezone.utc)
     async with Session.begin() as db:
         invitation = await db.scalar(select(Invitation).where(Invitation.token_hash == token_hash).with_for_update())
-        if invitation is None or invitation.accepted:
+        if invitation is None:
+            raise HTTPException(404, "Invitation is invalid or has already been used")
+        if invitation.accepted:
+            # Reopening the emailed link should still take the invitee to the sheet.
+            if invitation.email == user.email and await db.get(Membership, {"user_id": user.id, "sheet_id": invitation.sheet_id}):
+                return {"sheet_id": invitation.sheet_id, "path": f"/sheet/{invitation.sheet_id}"}
             raise HTTPException(404, "Invitation is invalid or has already been used")
         expires_at = invitation.expires_at
         if expires_at.tzinfo is None:

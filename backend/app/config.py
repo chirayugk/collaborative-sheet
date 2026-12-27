@@ -1,3 +1,5 @@
+from urllib.parse import urlsplit
+
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -21,6 +23,7 @@ class Settings(BaseSettings):
     smtp_password: str | None = None
     smtp_from: str | None = None
     resend_api_key: str | None = None
+    brevo_api_key: str | None = None
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @field_validator("database_url", mode="before")
@@ -39,6 +42,15 @@ class Settings(BaseSettings):
     @property
     def origins(self) -> list[str]:
         return [value.strip().rstrip("/") for value in self.allowed_origins.split(",") if value.strip()]
+
+    def public_url(self, origin: str | None) -> str:
+        """Base URL for emailed links. An unset (localhost) FRONTEND_URL falls back to the
+        allowed origin the request came from, so deployments never email localhost links."""
+        configured = self.frontend_url.strip().rstrip("/")
+        is_local = not configured or urlsplit(configured).hostname in ("localhost", "127.0.0.1")
+        if is_local and origin and self.origin_allowed(origin):
+            return origin.rstrip("/")
+        return configured
 
     def origin_allowed(self, origin: str | None) -> bool:
         if not origin:
