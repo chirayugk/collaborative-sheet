@@ -17,6 +17,7 @@ from google.oauth2 import id_token
 from pydantic import ValidationError
 from sqlalchemy import select, text
 from starlette.concurrency import run_in_threadpool
+from .ai_routes import create_ai_router
 from .auth import AUTH_COOKIE, auth_user_id, make_auth_token, make_ws_ticket, ws_ticket_user_id
 from .collaboration import Hub, Peer, MAX_DOCUMENT
 from .config import settings
@@ -31,6 +32,7 @@ log = logging.getLogger(__name__)
 hub = Hub()
 ID_PATTERN = re.compile(r"^[a-f0-9]{32}$")
 MAX_IMAGE_SIZE = 2 * 1024 * 1024
+AI_BODY_LIMIT = 2 * 1024 * 1024  # a summary includes a compressed picture of the board
 IMAGE_SIGNATURES = {
     "image/png": lambda data: data.startswith(b"\x89PNG\r\n\x1a\n"),
     "image/jpeg": lambda data: data.startswith(b"\xff\xd8\xff"),
@@ -71,7 +73,8 @@ async def request_limits(request: Request, call_next):
     if request.method in ("POST", "PATCH"):
         image_upload = request.method == "POST" and request.url.path.startswith("/api/sheets/") and request.url.path.endswith("/images")
         google_auth = request.url.path == "/api/auth/google"
-        body_limit = MAX_IMAGE_SIZE if image_upload else 16384 if google_auth else 4096
+        ai_request = request.url.path.startswith("/api/sheets/") and "/ai/" in request.url.path
+        body_limit = MAX_IMAGE_SIZE if image_upload else AI_BODY_LIMIT if ai_request else 16384 if google_auth else 4096
         body = bytearray()
         async for chunk in request.stream():
             body.extend(chunk)
@@ -384,6 +387,9 @@ async def accept_invitation(invite_token: str, request: Request):
             db.add(Membership(sheet_id=invitation.sheet_id, user_id=user.id, role="editor"))
         sheet_id = invitation.sheet_id
     return {"sheet_id": sheet_id, "path": f"/sheet/{sheet_id}"}
+
+
+app.include_router(create_ai_router(hub, valid_id, require_sheet_access))
 
 
 @app.websocket("/api/sheets/{sheet_id}/ws")

@@ -595,3 +595,23 @@ On start the container runs `python migrate.py` (Alembic with a 15 s `lock_timeo
 - `NEXT_PUBLIC_GOOGLE_CLIENT_ID`: same client ID as the backend. Add the Vercel URL to the OAuth client's authorized JavaScript origins.
 
 Keep the Render hostname in `frontend/vercel.json` in step with `NEXT_PUBLIC_API_URL`.
+
+## AI features
+
+Set `OPENAI_API_KEY` on the **backend** to turn these on. Without it, the AI controls stay hidden and the sheet works as before.
+
+| Feature | Where | Sent to OpenAI |
+| --- | --- | --- |
+| Prompt to board and system diagrams | AI assistant panel (`A`) | The prompt, the messages visible in the panel, and the last generated design |
+| Summarize board | AI assistant panel | All board text and a compressed JPEG of the board |
+| Tidy up notes | AI assistant panel | The text of free-standing notes and existing group headings |
+| Text helper | "AI text" below a selected text box | That text box |
+| Explain simply | "While you were away" banner | The listed changes and editor names |
+
+- **Drafts:** results appear on the board as a draft only that person can see. Keep (`Ctrl/Command+Enter`) adds it for everyone as one undoable change; Discard (`Ctrl/Command+Backspace`) removes it. A follow-up such as "add a cache" replaces the kept design, unless somebody edited it since; then the new version is placed below.
+- **Memory:** the assistant remembers exactly the messages shown above the prompt box, at most 10. They live in the browser tab only and are never stored.
+- **Limits:** 12 requests a minute per person, plus `AI_DAILY_LIMIT_PER_USER` and `AI_DAILY_LIMIT_TOTAL` per UTC day. Also set a spending limit in the OpenAI dashboard.
+- **Models:** `OPENAI_MODEL` handles diagrams, summaries and tidying; `OPENAI_FAST_MODEL` handles text edits and recaps. Leave `OPENAI_REASONING_EFFORT` empty for models without reasoning support. Requests are sent with `store: false`.
+- **While you were away:** when someone leaves, `sheet_visits` stores a compact fingerprint of what they last saw. On return it is compared with the current board, if somebody else edited it. The banner works without OpenAI. Tracking starts with a person's first visit after migration `0005`.
+
+New optional element attributes are `fill`, `border`, `fontSize`, `role` and `arrow`. Existing elements do not have them and look the same.

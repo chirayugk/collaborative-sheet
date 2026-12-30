@@ -1,5 +1,5 @@
-from datetime import datetime
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, LargeBinary, String, func
+from datetime import date, datetime
+from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, LargeBinary, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 from .database import Base
 
@@ -64,6 +64,24 @@ class Snapshot(Base):
     data: Mapped[bytes] = mapped_column(LargeBinary)
     last_update_id: Mapped[int] = mapped_column(BigInteger, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SheetVisit(Base):
+    """What each member last saw, and when they last edited, for "while you were away" recaps."""
+    __tablename__ = "sheet_visits"
+    sheet_id: Mapped[str] = mapped_column(ForeignKey("sheets.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    seen: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AiUsage(Base):
+    """Requests per UTC day. Scope is a user ID, or "all" for the whole deployment."""
+    __tablename__ = "ai_usage"
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    scope: Mapped[str] = mapped_column(String(32), primary_key=True)
+    requests: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class ImageAsset(Base):

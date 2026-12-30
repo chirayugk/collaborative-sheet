@@ -2,7 +2,9 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
+import AwayRecap from './AwayRecap';
 import ShareSheet from './ShareSheet';
+import { getAiStatus } from '../lib/ai';
 import { SheetProvider, type ActivityUpdate, type Connection } from '../lib/provider';
 import { requestJson } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -17,7 +19,15 @@ export default function Workspace({ id, expired, initialNotice = '' }: { id: str
   const [canInvite, setCanInvite] = useState(false);
   const [isMember, setIsMember] = useState(false);
   const [joining, setJoining] = useState(false);
+  const [ai, setAi] = useState<{ remaining: number } | null>(null);
   const { user } = useAuth();
+
+  useEffect(() => {
+    let active = true;
+    // AI controls appear only when the server has a key; without one the sheet is unchanged.
+    void getAiStatus(id).then(status => { if (active) setAi(status.enabled ? { remaining: status.remaining } : null); }).catch(() => {});
+    return () => { active = false; };
+  }, [id]);
 
   useEffect(() => {
     if (initialNotice) setNotice(initialNotice);
@@ -123,6 +133,7 @@ export default function Workspace({ id, expired, initialNotice = '' }: { id: str
 
   return <main className="workspace">
     {(notice || connection.error) && <p className="notice" role="alert">{connection.error || notice}</p>}
-    {doc ? <Board doc={doc} sheetId={id} header={header} activities={remoteActivities} onActivity={(activity: ActivityUpdate) => providerRef.current?.sendActivity(activity)} /> : <><div className="sheet-controls">{header}</div><p>Loading your local document…</p></>}
+    <AwayRecap sheetId={id} ai={ai !== null} />
+    {doc ? <Board doc={doc} ai={ai} sheetId={id} header={header} activities={remoteActivities} onActivity={(activity: ActivityUpdate) => providerRef.current?.sendActivity(activity)} /> : <><div className="sheet-controls">{header}</div><p>Loading your local document…</p></>}
   </main>;
 }

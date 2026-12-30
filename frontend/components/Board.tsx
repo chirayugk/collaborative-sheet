@@ -2,9 +2,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import * as Y from 'yjs';
+import AiPanel from './AiPanel';
 import TextEditor from './TextEditor';
+import TextTools from './TextTools';
+import { applyProposal, draftElements, signature, type Proposal } from '../lib/ai';
 import { API, uploadImageAsset } from '../lib/api';
-import { addElement, addImageElement, bounds, entries, frame, points, LOCAL, type Elements, type ElementMap, type Frame, type Kind, type Point } from '../lib/document';
+import { addElement, addImageElement, bounds, entries, frame, points, textStyle, LOCAL, type Elements, type ElementMap, type Frame, type Kind, type Point } from '../lib/document';
 import type { Activity, ActivityUpdate } from '../lib/provider';
 
 export type RemoteActivity = Activity & { name: string; color: string };
@@ -34,8 +37,14 @@ function imageRotationHandle(f: Frame, angle: number): Point {
   return { x: f.x + f.w / 2 - distance * Math.sin(angle), y: f.y + f.h / 2 + distance * Math.cos(angle) };
 }
 
-function textFrameFor(value: string, current: Frame, context: CanvasRenderingContext2D, canvasHeight: number): Frame {
-  context.font = '22px system-ui';
+function textFrameFor(value: string, current: Frame, context: CanvasRenderingContext2D, canvasHeight: number, style: ReturnType<typeof textStyle>): Frame {
+  context.font = `${style.size}px system-ui`;
+  if (style.fill || style.size !== 22) {
+    // Styled boxes keep their width and only grow or shrink in height.
+    const inner = Math.max(1, current.w - style.padding * 2 - 6);
+    const count = value.split('\n').reduce((total, line) => total + Math.max(1, Math.ceil(context.measureText(line).width / inner)), 0);
+    return { ...current, h: Math.ceil(count * style.line) + style.padding * 2 };
+  }
   const maxWidth = Math.max(40, Math.min(800, WIDTH - current.x - 8));
   const lines = value.split('\n');
   const widest = lines.reduce((width, line) => Math.max(width, context.measureText(line).width), 0);
@@ -44,7 +53,7 @@ function textFrameFor(value: string, current: Frame, context: CanvasRenderingCon
   return { ...current, w: width, h: Math.min(Math.max(canvasHeight - current.y, 40), Math.max(60, rows * 28 + 12)) };
 }
 
-export default function Board({ doc, sheetId, header, activities, onActivity }: { doc: Y.Doc; sheetId: string; header: ReactNode; activities: RemoteActivity[]; onActivity: (activity: ActivityUpdate) => void }) {
+export default function Board({ doc, sheetId, header, activities, onActivity, ai = null }: { doc: Y.Doc; sheetId: string; header: ReactNode; ai?: { remaining: number } | null; activities: RemoteActivity[]; onActivity: (activity: ActivityUpdate) => void }) {
   const elements = doc.getMap<ElementMap>('elements') as Elements;
   const canvas = useRef<HTMLCanvasElement>(null);
   const imageCache = useRef(new Map<string, HTMLImageElement>());
@@ -58,6 +67,10 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
   const [selected, setSelected] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [imageError, setImageError] = useState('');
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [draft, setDraft] = useState<Elements | null>(null);
+  const kept = useRef<{ lineage: string; signatures: Map<string, string | null> } | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const undo = useRef<Y.UndoManager | null>(null);
   const pointer = useRef<number | null>(null);
@@ -112,12 +125,23 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
   }, [elements]);
 
   useEffect(() => {
+    if (!proposal) { setDraft(null); return; }
+    const built = draftElements(elements, proposal);
+    setDraft(built.map);
+    return () => built.draft.destroy();
+  }, [elements, proposal]);
+
+  useEffect(() => {
     const ctx = canvas.current?.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, WIDTH, canvasHeight);
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, WIDTH, canvasHeight);
-    for (const [id, element] of entries(elements)) {
+    // The draft shows the board as it would look, so what it moves or replaces is left out.
+    const hidden = new Set(draft && proposal ? [...proposal.removes, ...proposal.moves.map(move => move.id)] : []);
+    const layers: [string, ElementMap, boolean][] = entries(elements).filter(([id]) => !hidden.has(id)).map(([id, element]) => [id, element, false]);
+    if (draft) layers.push(...entries(draft).map(([id, element]): [string, ElementMap, boolean] => [id, element, true]));
+    for (const [id, element, isDraft] of layers) {
       const f = frame(element), kind = element.get('kind');
       const supplied = element.get('color');
       const ink = typeof supplied === 'string' && /^#[0-9a-f]{6}$/i.test(supplied) ? supplied : '#18243a';
@@ -143,6 +167,17 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
         ctx.moveTo(f.x, reverse ? f.y + f.h : f.y);
         ctx.lineTo(f.x + f.w, reverse ? f.y : f.y + f.h);
         ctx.stroke();
+        const arrow = element.get('arrow');
+        if (arrow === 'start' || arrow === 'end') {
+          const left = { x: f.x, y: reverse ? f.y + f.h : f.y }, right = { x: f.x + f.w, y: reverse ? f.y : f.y + f.h };
+          const [tail, tip] = arrow === 'end' ? [left, right] : [right, left];
+          const angle = Math.atan2(tip.y - tail.y, tip.x - tail.x);
+          ctx.beginPath();
+          ctx.moveTo(tip.x - 14 * Math.cos(angle - .45), tip.y - 14 * Math.sin(angle - .45));
+          ctx.lineTo(tip.x, tip.y);
+          ctx.lineTo(tip.x - 14 * Math.cos(angle + .45), tip.y - 14 * Math.sin(angle + .45));
+          ctx.stroke();
+        }
       } else if (kind === 'image') {
         const imageId = element.get('imageId');
         if (typeof imageId === 'string' && /^[a-f0-9]{32}$/.test(imageId)) {
@@ -162,27 +197,31 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
           }
         }
       } else if (kind === 'text') {
-        if (id !== selected) {
+        const style = textStyle(element);
+        if (style.fill) { ctx.fillStyle = style.fill; ctx.fillRect(f.x, f.y, f.w, f.h); }
+        if (style.border) { ctx.strokeStyle = style.border; ctx.lineWidth = 2; ctx.strokeRect(f.x, f.y, f.w, f.h); }
+        ctx.fillStyle = ink;
+        if (id !== selected || isDraft) {
           ctx.beginPath(); ctx.rect(f.x, f.y, f.w, f.h); ctx.clip();
-          ctx.font = '22px system-ui';
+          ctx.font = `${style.size}px system-ui`;
           ctx.textBaseline = 'top';
           const text = element.get('text');
           const value = text instanceof Y.Text ? text.toString().slice(0, 20000) : '';
-          let y = f.y + 5;
+          let y = f.y + style.padding;
           for (const line of (value || 'Select to edit text').split('\n')) {
             let buffer = '';
             for (const char of line) {
-              if (buffer && ctx.measureText(buffer + char).width > f.w - 10) { ctx.fillText(buffer, f.x + 5, y); y += 28; buffer = ''; }
+              if (buffer && ctx.measureText(buffer + char).width > f.w - style.padding * 2) { ctx.fillText(buffer, f.x + style.padding, y); y += style.line; buffer = ''; }
               buffer += char;
               if (y > f.y + f.h) break;
             }
-            ctx.fillText(buffer, f.x + 5, y); y += 28;
+            ctx.fillText(buffer, f.x + style.padding, y); y += style.line;
             if (y > f.y + f.h) break;
           }
         }
       }
       ctx.restore();
-      if (id === selected) {
+      if (id === selected && !isDraft) {
         const b = bounds(element);
         ctx.save(); ctx.strokeStyle = '#2563eb'; ctx.fillStyle = '#2563eb'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
         if (kind === 'image') {
@@ -207,7 +246,7 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
         ctx.restore();
       }
     }
-  }, [elements, selected, version, sheetId, canvasHeight]);
+  }, [elements, selected, version, sheetId, canvasHeight, draft, proposal]);
 
   function position(event: React.PointerEvent<HTMLCanvasElement>): Point {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -248,6 +287,60 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
     const id = hit(p);
     if (id) doc.transact(() => elements.delete(id), LOCAL);
   }
+  function propose(next: Proposal) {
+    if (elements.size + next.adds.length - next.removes.length > 1000) { window.alert('This MVP is limited to 1,000 elements per sheet.'); return; }
+    setSelected(null);
+    setTool('select');
+    setProposal(next);
+    // On small screens the panel would cover the draft it just made.
+    if (window.innerWidth < 1000) setAssistantOpen(false);
+    const frames = [...next.adds, ...next.moves].map(item => item.frame);
+    if (!frames.length) return;
+    const bottom = Math.max(...frames.map(f => f.y + f.h));
+    canvasHeightRef.current = Math.max(canvasHeightRef.current, Math.ceil((bottom + 100) / HEIGHT_STEP) * HEIGHT_STEP);
+    setCanvasHeight(canvasHeightRef.current);
+    const top = Math.min(...frames.map(f => f.y));
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const rect = canvas.current?.getBoundingClientRect();
+      const controls = document.querySelector('.sheet-controls')?.clientHeight ?? 0;
+      if (rect) window.scrollTo({ top: window.scrollY + rect.top + top * rect.width / WIDTH - controls - 24, behavior: 'smooth' });
+    }));
+  }
+  function keepProposal() {
+    if (!proposal) return;
+    undo.current?.stopCapturing();
+    applyProposal(doc, elements, proposal);
+    undo.current?.stopCapturing();
+    if (proposal.lineage) kept.current = { lineage: proposal.lineage, signatures: new Map(proposal.adds.map(({ id }) => [id, signature(elements, id)])) };
+    setProposal(null);
+  }
+  // A kept design is only replaced by its update if nobody has touched it since.
+  function replaceable(lineage: string): string[] {
+    const last = kept.current;
+    if (last?.lineage !== lineage) return [];
+    const ids = [...last.signatures.keys()];
+    return ids.every(id => signature(elements, id) !== null && signature(elements, id) === last.signatures.get(id)) ? ids : [];
+  }
+  /** A small JPEG of the used part of the board, so summaries can include drawings and images. */
+  function boardPicture(): string | null {
+    const source = canvas.current;
+    const boxes = entries(elements).map(([, element]) => bounds(element));
+    if (!source || !boxes.length) return null;
+    const x = Math.max(0, Math.min(...boxes.map(b => b.x)) - 20), y = Math.max(0, Math.min(...boxes.map(b => b.y)) - 20);
+    const w = Math.min(WIDTH, Math.max(...boxes.map(b => b.x + b.w)) + 20) - x, h = Math.min(source.height, Math.max(...boxes.map(b => b.y + b.h)) + 20) - y;
+    if (w < 1 || h < 1) return null;
+    try {
+      const scale = Math.min(1, 1400 / Math.max(w, h));
+      const copy = document.createElement('canvas');
+      copy.width = Math.max(1, Math.round(w * scale)); copy.height = Math.max(1, Math.round(h * scale));
+      copy.getContext('2d')?.drawImage(source, x, y, w, h, 0, 0, copy.width, copy.height);
+      for (const quality of [.75, .5, .3]) {
+        const data = copy.toDataURL('image/jpeg', quality).split(',')[1];
+        if (data && data.length < 1_300_000) return data;
+      }
+    } catch { /* The text alone still gives a useful summary. */ }
+    return null;
+  }
   function undoAction() {
     undo.current?.undo();
   }
@@ -282,7 +375,11 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
       const key = event.key.toLowerCase();
       const modifier = event.ctrlKey || event.metaKey;
       if (modifier) {
-        if (key === 'z') {
+        if (proposal && (event.key === 'Enter' || event.key === 'Backspace')) {
+          event.preventDefault();
+          if (event.key === 'Enter') keepProposal();
+          else setProposal(null);
+        } else if (key === 'z') {
           event.preventDefault();
           if (event.shiftKey) redoAction();
           else undoAction();
@@ -333,6 +430,7 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
       if (nextTool) setTool(nextTool);
       else if (key === 'i') imageInput.current?.click();
       else if (key === 'k') colorInput.current?.click();
+      else if (key === 'a' && ai) { event.preventDefault(); setAssistantOpen(true); }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -482,13 +580,14 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
   const text = active instanceof Y.Map ? active.get('text') : undefined;
   const textFrame = active instanceof Y.Map && text instanceof Y.Text ? frame(active) : null;
   const suppliedTextColor = active instanceof Y.Map ? active.get('color') : undefined;
+  const activeStyle = active instanceof Y.Map ? textStyle(active) : null;
   const textColor = typeof suppliedTextColor === 'string' && /^#[0-9a-f]{6}$/i.test(suppliedTextColor) ? suppliedTextColor : '#18243a';
   function resizeText(value: string, typed: boolean) {
     if (!(active instanceof Y.Map) || !(text instanceof Y.Text) || active.get('text') !== text) return;
     const context = canvas.current?.getContext('2d');
     if (!context) return;
     const current = frame(active);
-    const next = textFrameFor(value, current, context, canvasHeight);
+    const next = textFrameFor(value, current, context, canvasHeight, textStyle(active));
     if (Math.abs(current.w - next.w) > 1 || Math.abs(current.h - next.h) > 1) {
       doc.transact(() => active.set('frame', next), LOCAL);
     }
@@ -515,6 +614,7 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
         doc.transact(() => active.set('rotation', rotation(active) + Math.PI / 2), LOCAL);
         undo.current?.stopCapturing();
       }}>Rotate image</button>
+      {ai && <button className="ai-button" title="AI assistant (A)" aria-keyshortcuts="A" aria-expanded={assistantOpen} onClick={() => setAssistantOpen(open => !open)}>AI assistant</button>}
       <button title="Clear all (Shift+C)" aria-keyshortcuts="Shift+C" onClick={clearCanvas}>Clear</button>
       <button title="Export backup (Shift+B)" aria-keyshortcuts="Shift+B" onClick={exportBackup}>Export backup</button>
       <label className="import-label" title="Restore backup (Shift+I)">Restore backup<input ref={restoreInput} aria-label="Restore backup file" type="file" accept=".yjs" onChange={async event => {
@@ -538,6 +638,7 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
           <strong>Actions</strong><span>Ctrl/⌘+Z Undo · Ctrl/⌘+Y or Ctrl/⌘+Shift+Z Redo</span>
           <span>Delete / Backspace Delete selected · Shift+C Clear all</span>
           <span>I Add image · K Ink color · Shift+I Restore backup · Shift+B Export backup</span>
+          {ai && <span>A AI assistant · Ctrl/⌘+Enter Keep draft · Ctrl/⌘+Backspace Discard draft</span>}
           <span>Press ? to show or hide this guide. Shortcuts pause while typing in text or form fields.</span>
         </div>
       </details>
@@ -548,11 +649,16 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
     <div className="canvas-stage">
       <div className="canvas-shell">
         <canvas aria-label="Shared canvas" ref={canvas} width={WIDTH} height={canvasHeight} onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end} />
-        {text instanceof Y.Text && textFrame && <TextEditor key={selected} text={text} color={textColor} onTextChange={resizeText} style={{
-          left: `${(textFrame.x + 5) / WIDTH * 100}%`,
-          top: `${(textFrame.y + 5) / canvasHeight * 100}%`,
-          width: `${Math.max(1, textFrame.w - 16) / WIDTH * 100}%`,
-          height: `${Math.max(1, textFrame.h - 16) / canvasHeight * 100}%`
+        {text instanceof Y.Text && textFrame && activeStyle && <TextEditor key={selected} text={text} color={textColor} onTextChange={resizeText} style={{
+          left: `${(textFrame.x + activeStyle.padding) / WIDTH * 100}%`,
+          top: `${(textFrame.y + activeStyle.padding) / canvasHeight * 100}%`,
+          width: `${Math.max(1, textFrame.w - activeStyle.padding * 2 - 6) / WIDTH * 100}%`,
+          height: `${Math.max(1, textFrame.h - (activeStyle.size === 22 ? activeStyle.padding * 2 + 6 : activeStyle.padding * 2)) / canvasHeight * 100}%`,
+          fontSize: `${activeStyle.size / WIDTH * 100}cqw`
+        }} />}
+        {ai && !proposal && text instanceof Y.Text && textFrame && <TextTools key={`ai-${selected}`} sheetId={sheetId} text={text} beforeChange={() => undo.current?.stopCapturing()} style={{
+          left: `${Math.max(0, Math.min(WIDTH * .7, textFrame.x)) / WIDTH * 100}%`,
+          top: `calc(${(textFrame.y + textFrame.h) / canvasHeight * 100}% + 12px)`
         }} />}
         {activities.map(activity => {
           const target = activity.action === 'editing' && activity.selected ? elements.get(activity.selected) : undefined;
@@ -571,5 +677,11 @@ export default function Board({ doc, sheetId, header, activities, onActivity }: 
       </div>
       <div className="canvas-scroll-gutter" role="region" aria-label="Swipe here to scroll the sheet" />
     </div>
+    {proposal && <div className="proposal-bar" role="region" aria-label="AI draft">
+      <span role="status"><strong>{proposal.title}</strong><small>Draft, only you can see it</small></span>
+      <button className="primary" title="Keep (Ctrl+Enter)" onClick={keepProposal}>Keep</button>
+      <button title="Discard (Ctrl+Backspace)" onClick={() => setProposal(null)}>Discard</button>
+    </div>}
+    {ai && <AiPanel open={assistantOpen} onClose={() => setAssistantOpen(false)} sheetId={sheetId} elements={elements} remaining={ai.remaining} pending={proposal !== null} replaceable={replaceable} onPropose={propose} picture={boardPicture} />}
   </>;
 }

@@ -58,3 +58,15 @@ export function addImageElement(doc: Y.Doc, elements: Elements, p: Point, imageI
   }, LOCAL);
   return id;
 }
+
+const HEX = /^#[0-9a-f]{6}$/i;
+/** Optional text styling. Boxes without it keep the original plain 22px look. */
+export function textStyle(element: ElementMap): { size: number; line: number; padding: number; fill: string | null; border: string | null } {
+  const size = element.get('fontSize'), fill = element.get('fill'), border = element.get('border');
+  const safeSize = typeof size === 'number' && size >= 10 && size <= 60 ? size : 22;
+  const safeFill = typeof fill === 'string' && HEX.test(fill) ? fill : null;
+  return {
+    size: safeSize, line: safeSize * 28 / 22, padding: safeFill && element.get('role') !== 'label' ? 12 : 5,
+    fill: safeFill, border: typeof border === 'string' && HEX.test(border) ? border : null
+  };
+}
