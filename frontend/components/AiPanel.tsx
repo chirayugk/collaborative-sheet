@@ -1,13 +1,13 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { looseNotes, proposeDesign, proposeSummary, proposeTidy, requestDesign, requestSummary, requestTidy, summaryText, type Design, type Proposal, type Summary } from '../lib/ai';
+import { githubLink, looseNotes, proposeDesign, proposeSummary, proposeTidy, requestDesign, requestSummary, requestTidy, summaryText, type Design, type Proposal, type Summary } from '../lib/ai';
 import type { Elements } from '../lib/document';
 
 type Entry = { id: number; role: 'user' | 'assistant'; content: string; summary?: Summary };
 const MEMORY_LIMIT = 10;
 const PROMPT_LIMIT = 2000;
-const EXAMPLES = ['Design a URL shortener for 1 million users', 'Design a food delivery app backend', 'SWOT for a coffee shop', 'Plan a product launch'];
+const EXAMPLES = ['Design a URL shortener for 1 million users', 'Draw the architecture of https://github.com/fastapi/full-stack-fastapi-template', 'SWOT for a coffee shop', 'Plan a product launch'];
 
 export default function AiPanel({ open, onClose, sheetId, elements, remaining, pending, replaceable, onPropose, picture }: {
   open: boolean; onClose: () => void; sheetId: string; elements: Elements; remaining: number; pending: boolean;
@@ -19,7 +19,7 @@ export default function AiPanel({ open, onClose, sheetId, elements, remaining, p
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [left, setLeft] = useState(remaining);
-  const design = useRef<{ value: Design; lineage: string } | null>(null);
+  const design = useRef<{ value: Design; lineage: string; repository?: string } | null>(null);
   const nextId = useRef(1);
   const run = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -51,16 +51,17 @@ export default function AiPanel({ open, onClose, sheetId, elements, remaining, p
     event?.preventDefault();
     const text = prompt.trim();
     if (!text || busy) return;
-    void attempt('Designing your board…', async current => {
+    const link = githubLink(text);
+    void attempt(link ? 'Reading the GitHub repository and drawing it…' : 'Designing your board…', async current => {
       const previous = design.current;
-      const result = await requestDesign(sheetId, text, memory.map(({ role, content }) => ({ role, content: content.slice(0, 4000) })), previous?.value ?? null);
+      const result = await requestDesign(sheetId, text, memory.map(({ role, content }) => ({ role, content: content.slice(0, 4000) })), previous?.value ?? null, link ? undefined : previous?.repository);
       if (!current()) return;
       setPrompt('');
       let reply = result.reply;
       if (result.layout !== 'none') {
         const updating = result.updates_previous && previous !== null;
         const lineage = updating ? previous.lineage : crypto.randomUUID();
-        design.current = { value: result, lineage };
+        design.current = { value: result, lineage, repository: link ?? (updating ? previous.repository : undefined) };
         onPropose(proposeDesign(elements, result, lineage, updating ? replaceable(lineage) : []));
         reply += '\n\nThe draft is on your board. Keep or discard it there.';
       }
@@ -99,7 +100,7 @@ export default function AiPanel({ open, onClose, sheetId, elements, remaining, p
     </div>
     <div className="ai-context" ref={contextWindow} role="log" aria-label="Context the assistant remembers" tabIndex={0}>
       {!memory.length && !busy && <div className="ai-empty">
-        <p>Describe a system or a plan. You get a draft on the board that only you can see until you keep it.</p>
+        <p>Describe a system or a plan, or paste a public GitHub link to see its architecture. You get a draft on the board that only you can see until you keep it.</p>
         {EXAMPLES.map(example => <button type="button" key={example} onClick={() => { setPrompt(example); input.current?.focus(); }}>{example}</button>)}
       </div>}
       {memory.map(entry => <div key={entry.id} className={`ai-message ${entry.role}`}>
@@ -120,11 +121,11 @@ export default function AiPanel({ open, onClose, sheetId, elements, remaining, p
         <span title="The assistant remembers only the messages shown above. They are not stored and disappear when you leave this page.">Remembers {memory.length} of {MEMORY_LIMIT} messages</span>
         <button type="button" disabled={!memory.length && !busy} onClick={forget}>{busy ? 'Stop and forget' : 'Forget'}</button>
       </div>
-      <textarea ref={input} rows={3} maxLength={PROMPT_LIMIT} value={prompt} aria-label="Describe what to design" placeholder={memory.length ? 'Ask for a change, e.g. “add a cache”' : 'Design a system for…'} onChange={event => setPrompt(event.target.value)} onKeyDown={event => {
+      <textarea ref={input} rows={3} maxLength={PROMPT_LIMIT} value={prompt} aria-label="Describe what to design" placeholder={memory.length ? 'Ask for a change, e.g. “add a cache”' : 'Design a system for…, or paste a GitHub link'} onChange={event => setPrompt(event.target.value)} onKeyDown={event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
       }} />
       <button className="primary" disabled={!prompt.trim() || !!busy}>Generate</button>
-      <small>{left} AI requests left today. Your prompt, and the board for summaries and tidying, go to OpenAI only when you use these buttons.</small>
+      <small>{left} AI requests left today. Your prompt, files from a linked repository, and the board for summaries and tidying go to the AI provider only when you use these buttons.</small>
     </form>
   </aside>;
 }

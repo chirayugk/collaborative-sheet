@@ -47,7 +47,9 @@ const aiPath = (sheetId: string, action: string) => `/api/sheets/${sheetId}/ai/$
 export const getAiStatus = (sheetId: string) => requestJson<{ enabled: boolean; remaining: number }>(aiPath(sheetId, 'status'));
 export const getChanges = (sheetId: string) => requestJson<{ changes: Changes | null }>(aiPath(sheetId, 'away'));
 export const explainChanges = (sheetId: string, { editors, counts, items }: Changes) => requestJson<{ recap: string }>(aiPath(sheetId, 'recap'), 'POST', { editors, counts, items });
-export const requestDesign = (sheetId: string, prompt: string, history: Turn[], current: Design | null) => requestJson<Design>(aiPath(sheetId, 'design'), 'POST', { prompt, history, current_design: current });
+/** The GitHub repository a prompt mentions; the server decides what is valid. */
+export const githubLink = (prompt: string) => prompt.match(/(?<![\w.@/-])(?:https?:\/\/)?(?:www\.)?github\.com\/[\w-]+\/[\w.-]+(?:\/[^\s?#"'<>()[\]]*)?/i)?.[0].slice(0, 300);
+export const requestDesign = (sheetId: string, prompt: string, history: Turn[], current: Design | null, repository?: string) => requestJson<Design>(aiPath(sheetId, 'design'), 'POST', { prompt, history, current_design: current, ...(repository ? { repository } : {}) });
 export const requestSummary = (sheetId: string, picture: string | null) => requestJson<Summary>(aiPath(sheetId, 'summary'), 'POST', { picture });
 export const requestTidy = (sheetId: string, noteIds: string[], headings: string[]) => requestJson<{ groups: { heading: string; ids: string[] }[] }>(aiPath(sheetId, 'tidy'), 'POST', { note_ids: noteIds, headings });
 
@@ -272,6 +274,11 @@ const shifted = (f: Frame, by: { x: number; y: number }): Frame => ({ ...f, x: f
 /** `replaced` lists the kept version this design updates, if it can safely be replaced. */
 export function proposeDesign(elements: Elements, design: Design, lineage: string, replaced: string[]): Proposal {
   const specs = design.layout === 'diagram' ? layoutDiagram(design) : layoutSections(design.title, design.sections);
+  if (design.layout === 'diagram' && design.sections.length) {
+    // Explanations of a repository go below its diagram.
+    const below = Math.max(...specs.map(spec => spec.frame.y + spec.frame.h)) + 70;
+    specs.push(...layoutSections('', design.sections).map(spec => ({ ...spec, frame: shifted(spec.frame, { x: 0, y: below }) })));
+  }
   const old = replaced.flatMap(id => { const element = elements.get(id); return element instanceof Y.Map ? [bounds(element)] : []; });
   const start = Math.min(...specs.map(spec => spec.frame.x));
   const by = place(elements, specs.map(spec => spec.frame), new Set(replaced), old.length ? { x: start, y: Math.min(...old.map(f => f.y)) } : undefined);

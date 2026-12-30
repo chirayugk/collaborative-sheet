@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from pycrdt import Doc, Map, Text
 from sqlalchemy import create_engine, delete
 
-from app import ai_service
+from app import ai_service, github_repo
 from app.auth import AUTH_COOKIE, make_auth_token
 from app.board import compare
 from app.config import settings
@@ -252,3 +252,93 @@ def test_moves_are_reported_last():
     before = {"a": ["text", "A", 1, [0, 0, 1, 1]], "b": ["text", "B", 2, [0, 0, 1, 1]]}
     after = {"a": ["text", "A", 1, [9, 0, 1, 1]], "b": ["text", "B!", 3, [5, 0, 1, 1]]}
     assert [item["change"] for item in compare(before, after)["items"]] == ["edited", "moved"]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Explain https://github.com/acme/shop.", ("acme", "shop", "", "")),
+    ("github.com/acme/shop.git please", ("acme", "shop", "", "")),
+    ("(https://www.github.com/acme/shop.js/issues/4)", ("acme", "shop.js", "", "")),
+    ("https://github.com/acme/shop/tree/main/apps/web, thanks", ("acme", "shop", "main", "apps/web")),
+    ("https://github.com/acme/shop/blob/main/a/b.py?plain=1", ("acme", "shop", "main", "")),
+    ("https://github.com/acme/shop/tree/main/%2e%2e/x", ("acme", "shop", "", "")),
+    ("https://github.com/acme/..", None),
+    ("https://notgithub.com/acme/shop", None),
+    ("https://evil.test/github.com/acme/shop", None),
+    ("https://github.com.evil.test/acme/shop", None),
+    ("Design a GitHub clone", None),
+])
+def test_github_links(text, expected):
+    link = github_repo.find_link(text)
+    assert (link and (link.owner, link.name, link.ref, link.path)) == expected
+
+
+@pytest.fixture
+def github(monkeypatch):
+    """A fake GitHub holding one public and one private repository."""
+    files = {"README.md": "# Shop", "backend/main.py": "app = FastAPI()", "web/package.json": '{"next": 1}', ".env": "SECRET=1", "node_modules/x/index.js": "x", "logo.png": "\0"}
+    seen, state = [], {"status": 200}
+
+    def handler(request: httpx.Request):
+        url = str(request.url)
+        seen.append((url, request.headers.get("authorization")))
+        if state["status"] != 200:
+            return httpx.Response(state["status"], headers={"x-ratelimit-remaining": "0"})
+        if request.url.host == "raw.githubusercontent.com":
+            return httpx.Response(200, text=files[request.url.path.split("/feature/x/" if "/feature/x/" in url else "/main/", 1)[1]])
+        if url.endswith(("/repos/acme/shop", "/repos/acme/hidden")):
+            name = url.rsplit("/", 1)[1]
+            return httpx.Response(200, json={"full_name": f"acme/{name}", "private": name == "hidden", "default_branch": "main", "description": None})
+        if "/git/trees/main?" in url or "/git/trees/feature%2Fx?" in url:
+            return httpx.Response(200, json={"truncated": False, "tree": [{"path": path, "type": "blob", "mode": "100644", "size": len(text)} for path, text in files.items()]})
+        return httpx.Response(404)
+
+    github_repo._cache.clear()
+    monkeypatch.setattr(settings, "github_token", "gh-secret")
+    monkeypatch.setattr(github_repo, "_client", lambda: REAL_CLIENT(transport=httpx.MockTransport(handler)))
+    yield seen, state
+    github_repo._cache.clear()
+
+
+def test_github_architecture(client, board, openai, github):
+    sheet, owner, _ = board
+    calls, reply = openai
+    seen, state = github
+    path = f"/api/sheets/{sheet}/ai/design"
+    node = {"id": "api", "label": "API", "detail": "", "kind": "service", "layer": 0}
+    design = {"reply": "Done", "title": "Shop", "layout": "diagram", "updates_previous": False, "nodes": [node], "edges": [], "sections": [{"title": "Tech stack", "items": ["FastAPI"]}]}
+    reply["body"] = design
+    sign_in(client, owner)
+    result = client.post(path, json={"prompt": "Draw https://github.com/acme/shop"}, headers=HEADERS)
+    assert result.status_code == 200, result.text
+    assert result.json()["sections"] == design["sections"]
+    sent = calls[0]["input"][-1]["content"]
+    assert "app = FastAPI()" in sent and "web/package.json" in sent
+    assert "SECRET" not in sent and "node_modules" not in sent and "gh-secret" not in json.dumps(calls)
+    assert "untrusted" in calls[0]["instructions"] and "GitHub" in calls[0]["instructions"]
+    assert all(bool(token) == url.startswith("https://api.github.com/") for url, token in seen)
+
+    # A follow-up keeps the repository without asking GitHub again; other prompts are unaffected.
+    count = len(seen)
+    client.post(path, json={"prompt": "More detail", "current_design": result.json(), "repository": "https://github.com/acme/shop"}, headers=HEADERS)
+    assert len(seen) == count and "app = FastAPI()" in calls[1]["input"][-1]["content"] and "Tech stack" in calls[1]["input"][-1]["content"]
+    plain = client.post(path, json={"prompt": "Design a shop"}, headers=HEADERS)
+    assert plain.json()["sections"] == [] and calls[2]["instructions"] == ai_service.DESIGN_PROMPT
+
+    assert client.post(path, json={"prompt": "https://github.com/acme/shop/tree/feature/x"}, headers=HEADERS).status_code == 200
+    # Problems with the link are explained and do not use up a request.
+    for link, words in (("acme/hidden", "public"), ("acme/nothing", "not found"), ("acme/shop/tree/main/nope", "folder")):
+        failed = client.post(path, json={"prompt": f"https://github.com/{link}"}, headers=HEADERS)
+        assert failed.status_code == 400 and words in failed.json()["detail"]
+    assert not any("hidden/git" in url for url, _ in seen)
+    github_repo._cache.clear()
+    state["status"] = 403
+    assert "limit" in client.post(path, json={"prompt": "https://github.com/acme/shop"}, headers=HEADERS).json()["detail"]
+    assert len(calls) == 4
+    assert client.get(f"/api/sheets/{sheet}/ai/status").json()["remaining"] == settings.ai_daily_limit_per_user - 4
+
+
+def test_large_repositories_stay_bounded():
+    entries = [{"path": f"packages/p{index}/src/package.json", "size": 10} for index in range(5000)]
+    listing = github_repo.list_files(entries)
+    assert sum(map(len, listing["folders"])) <= github_repo.MAX_LISTING and listing["folders_left_out"] > 0
+    assert len(github_repo.pick_files(entries)) == 6

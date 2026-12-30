@@ -30,11 +30,12 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-6.1-terra"  # diagrams, summaries, tidy up
     openai_fast_model: str = "gpt-6-luna"  # text helper and change recaps
     openai_reasoning_effort: str = "low"  # leave empty for models without reasoning
+    github_token: str | None = None  # optional; raises GitHub's limit from 60 to 5,000 requests an hour
     ai_daily_limit_per_user: int = Field(default=50, ge=0)
     ai_daily_limit_total: int = Field(default=500, ge=0)
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    @field_validator("brevo_api_key", "resend_api_key", "smtp_from", "frontend_url", "openai_api_key", "openai_base_url", "openai_model", "openai_fast_model", "openai_reasoning_effort", mode="before")
+    @field_validator("brevo_api_key", "resend_api_key", "smtp_from", "frontend_url", "openai_api_key", "openai_base_url", "openai_model", "openai_fast_model", "openai_reasoning_effort", "github_token", mode="before")
     @classmethod
     def clean_pasted_value(cls, value):
         # Values pasted into a hosting dashboard often carry stray spaces, newlines or quotes.

@@ -603,12 +603,14 @@ Set `OPENAI_API_KEY` on the **backend** to turn these on. Without it, the AI con
 | Feature | Where | Sent to OpenAI |
 | --- | --- | --- |
 | Prompt to board and system diagrams | AI assistant panel (`A`) | The prompt, the messages visible in the panel, and the last generated design |
+| GitHub link to architecture | A `github.com/owner/repo` link in the AI prompt | The prompt data above, the repository's file list and up to 28 key files (60,000 characters) |
 | Summarize board | AI assistant panel | All board text and a compressed JPEG of the board |
 | Tidy up notes | AI assistant panel | The text of free-standing notes and existing group headings |
 | Text helper | "AI text" below a selected text box | That text box |
 | Explain simply | "While you were away" banner | The listed changes and editor names |
 
 - **Drafts:** results appear on the board as a draft only that person can see. Keep (`Ctrl/Command+Enter`) adds it for everyone as one undoable change; Discard (`Ctrl/Command+Backspace`) removes it. A follow-up such as "add a cache" replaces the kept design, unless somebody edited it since; then the new version is placed below.
+- **GitHub links:** only public repositories are read, through GitHub's API; nothing is cloned or run. A `/tree/branch/folder` link focuses on that folder. Follow-ups reuse the repository, which is cached in memory for 10 minutes. GitHub allows 60 API requests an hour per server address without a token (each new repository uses two), so set `GITHUB_TOKEN` in production: a fine-grained token with public repositories, read-only access.
 - **Memory:** the assistant remembers exactly the messages shown above the prompt box, at most 10. They live in the browser tab only and are never stored.
 - **Limits:** 12 requests a minute per person, plus `AI_DAILY_LIMIT_PER_USER` and `AI_DAILY_LIMIT_TOTAL` per UTC day. Also set a spending limit in the OpenAI dashboard.
 - **Models:** `OPENAI_MODEL` handles diagrams, summaries and tidying; `OPENAI_FAST_MODEL` handles text edits and recaps. Leave `OPENAI_REASONING_EFFORT` empty for models without reasoning support. Requests are sent with `store: false`.

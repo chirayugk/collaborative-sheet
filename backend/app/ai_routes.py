@@ -16,6 +16,7 @@ from . import ai_service as ai
 from .board import compare, digest
 from .config import settings
 from .database import Session
+from .github_repo import RepoError, find_link, read_repository
 from .models import AiUsage, SheetVisit, User
 from .security import limiter, require_origin
 
@@ -38,6 +39,7 @@ class DesignInput(Input):
     prompt: str = Field(min_length=1, max_length=2000)
     history: list[Turn] = Field(default_factory=list, max_length=12)
     current_design: ai.Design | None = None
+    repository: str | None = Field(default=None, max_length=300)  # GitHub link behind current_design
 
 
 class TextInput(Input):
@@ -132,15 +134,28 @@ def create_ai_router(hub, valid_id, require_sheet_access) -> APIRouter:
     @router.post("/design")
     async def design(sheet_id: str, payload: DesignInput, request: Request):
         user = await member(sheet_id, request)
+        link = find_link(payload.prompt) or find_link(payload.repository or "")
+        repository = None
+        if link and ai.enabled():
+            if not limiter.allow(f"github:{user.id}", 12):
+                raise HTTPException(429, "Too many AI requests; wait one minute")
+            try:
+                repository = await read_repository(link)  # before spend: a wrong link costs nothing
+            except RepoError as exc:
+                raise HTTPException(400, str(exc)) from exc
         await spend(user.id)
         messages = [turn.model_dump() for turn in payload.history]
         prompt = payload.prompt
         if payload.current_design:
-            current = ai.clean_design(payload.current_design).model_dump(exclude={"reply"})
+            current = ai.clean_design(payload.current_design, bool(repository)).model_dump(exclude={"reply"})
             prompt += f"\n\ncurrent_design (data):\n{ai.as_data(current)}"
+        instructions = ai.DESIGN_PROMPT
+        if repository:
+            instructions += ai.REPOSITORY_PROMPT
+            prompt += f"\n\nrepository (data):\n{ai.as_data(repository)}"
         messages.append({"role": "user", "content": prompt})
-        result = await run(ai.structured(ai.Design, settings.openai_model, ai.DESIGN_PROMPT, messages, 10000))
-        return ai.clean_design(result)
+        result = await run(ai.structured(ai.Design, settings.openai_model, instructions, messages, 16000 if repository else 10000))
+        return ai.clean_design(result, bool(repository))
 
     @router.post("/text")
     async def text(sheet_id: str, payload: TextInput, request: Request):
